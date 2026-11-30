@@ -134,7 +134,7 @@ def generate_verilog(spec_text, model_dir="models/qwen2.5_3b_verilog_dpo", devic
             # Giới hạn ngữ cảnh 2048 token và dùng nửa số nhân CPU để giữ máy chạy mượt
             llm = Llama(
                 model_path=gguf_path,
-                n_ctx=2048,
+                n_ctx=3072,
                 n_threads=max(2, (os.cpu_count() or 4) // 2),
                 verbose=False,
             )
@@ -144,7 +144,7 @@ def generate_verilog(spec_text, model_dir="models/qwen2.5_3b_verilog_dpo", devic
                 f"<|im_start|>user\n{user_message}<|im_end|>\n"
                 f"<|im_start|>assistant\n"
             )
-            out = llm(chat_prompt, max_tokens=1024, temperature=0.2, top_p=0.9, stop=["<|im_end|>"])
+            out = llm(chat_prompt, max_tokens=2048, temperature=0.2, top_p=0.9, stop=["<|im_end|>"])
             response = out["choices"][0]["text"].strip()
             print("\n" + "=" * 80)
             print("MÃ NGUỒN VERILOG ĐƯỢC SINH BỞI MODEL GGUF OFFLINE:")

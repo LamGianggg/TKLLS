@@ -154,6 +154,41 @@ class ReflectionAgent:
                 DaSua = True
                 NhatKySua.append(f"Tự động tái tạo Testbench đồng bộ 100% theo các cổng thực tế của {TenModule}.v")
 
+        # Sửa 5: Lỗi dùng assign lên tín hiệu khai báo reg (Register is illegal in left-hand side of continuous assignment)
+        if "Register is illegal in left-hand side of continuous assignment" in NhatKy:
+            line_idx = (ChanDoan.get("line_target") or 0) - 1
+            if 0 <= line_idx < len(DanhSachDong):
+                m_asg = re.search(r"\bassign\s+([A-Za-z0-9_]+)\s*=", DanhSachDong[line_idx])
+                if m_asg:
+                    sig = m_asg.group(1)
+                    ToanBo = "".join(DanhSachDong)
+                    # Nếu tín hiệu đã được gán bên trong khối always -> xóa dòng assign dư thừa
+                    always_blocks = re.findall(r"\balways\b[\s\S]*?\bend\b", ToanBo)
+                    assigned_in_always = any(
+                        re.search(rf"(?<![<>=!])\b{re.escape(sig)}\s*(?:<=|=)(?!=)", blk)
+                        for blk in always_blocks
+                    )
+                    if assigned_in_always:
+                        DanhSachDong.pop(line_idx)
+                        DaSua = True
+                        NhatKySua.append(f"Xóa câu lệnh assign dư thừa cho '{sig}' vì đã gán trong khối always")
+                    else:
+                        ToanBoMoi = re.sub(
+                            rf"\b(output\s+)reg(\s+(?:signed\s+)?(?:\[[^\]]+\]\s*)?{re.escape(sig)}\b)",
+                            r"\1wire\2",
+                            ToanBo,
+                        )
+                        if ToanBoMoi == ToanBo:
+                            ToanBoMoi = re.sub(
+                                rf"\breg(\s+(?:signed\s+)?(?:\[[^\]]+\]\s*)?{re.escape(sig)}\b)",
+                                r"wire\1",
+                                ToanBo,
+                            )
+                        if ToanBoMoi != ToanBo:
+                            DanhSachDong = ToanBoMoi.splitlines(keepends=True)
+                            DaSua = True
+                            NhatKySua.append(f"Đổi khai báo '{sig}' từ reg sang wire để hợp lệ với câu lệnh assign")
+
         # Nếu có ít nhất 1 chiến lược vá thành công -> ghi đè lại file đích để chuẩn bị mô phỏng lại
         if DaSua:
             with open(DuongDanFile, "w", encoding="utf-8") as TepTin:

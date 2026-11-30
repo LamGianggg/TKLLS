@@ -143,8 +143,8 @@ flowchart LR
     | `BLOCKING_IN_SEQUENTIAL` (Lỗi gán `=`) | 56 | 5.1% |
     | `SYNTAX_TRUNCATED` + `FUNCTIONAL_BUG` | 18 + 5 | 2.1% |
 * **Lời thoại thuyết trình (~45s):**
-  > *"Sang Bước 3, để mô hình không mắc lại các lỗi mà Thầy đã chỉ ra như chân lơ lửng hay chốt ẩn, nhóm viết script `build_dpo_dataset.py` biến đổi trực tiếp 1,098 mẫu sạch thành **1,098 cặp dữ liệu DPO**.*  
-  > *Trong mỗi cặp, phần Chosen là mã chuẩn đã qua ModelSim, còn phần Rejected được tạo bằng cách cố tình tiêm 3 lỗi phần cứng phổ biến nhất: chân lơ lửng (933 cặp), chốt ẩn (86 cặp) và gán blocking trong khối tuần tự (56 cặp), cùng 23 cặp lỗi cú pháp/logic. Nhờ vậy, mô hình được dạy trực tiếp điều gì là 'tối kỵ' trong thiết kế RTL."*
+  > *"Sang Bước 3, để mô hình không mắc lại các lỗi mà Thầy đã chỉ ra như chân lơ lửng hay chốt ẩn, nhóm viết script `build_dpo_dataset.py` kết hợp **157 cặp sửa lỗi thật từ Teacher Self-Correction** với các cặp đột biến lỗi trên tập mẫu sạch tạo thành **1,794 cặp Teacher DPO** (và **2,881 cặp** cho tập hợp nhất).*  
+  > *Trong mỗi cặp, phần Chosen là mã chuẩn đã qua ModelSim, còn phần Rejected là mã lỗi thật hoặc mã cố tình tiêm 3 lỗi phần cứng phổ biến nhất: chân lơ lửng (`DANGLING_PIN`), chốt ẩn (`INFERRED_LATCH`) và gán blocking trong khối tuần tự (`BLOCKING_IN_SEQUENTIAL`). Nhờ vậy, mô hình được dạy trực tiếp điều gì là 'tối kỵ' trong thiết kế RTL."*
 
 ---
 
@@ -155,19 +155,20 @@ flowchart LR
     * Base model: `unsloth/Qwen2.5-Coder-3B-Instruct-bnb-4bit` (`load_in_4bit=True`, `max_seq_length=2048`).
     * Cấu hình LoRA: `r=16`, `lora_alpha=16`, `lora_dropout=0`, `target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]`, `optim="adamw_8bit"`, effective batch = `8` (`batch_size=2 × grad_accum=4`).
   - **Hai giai đoạn huấn luyện nối tiếp:**
-    1. **SFT LoRA (`training/train_spec2rtl_qwen3b_colab.ipynb`):** Template `qwen-2.5`, 1,098 mẫu sạch, `SFTTrainer`, `1 epoch`, `learning_rate=2e-4`, `warmup_steps=5`.
-    2. **DPO Alignment (`training/train_spec2rtl_qwen3b_dpo_colab.ipynb`):** `PatchDPOTrainer()` + `DPOTrainer`, 1,098 cặp DPO, `ref_model=None`, `beta=0.1`, `learning_rate=5e-6`, `1 epoch`, `max_prompt_length=512`, `max_length=1024`.
+    1. **SFT LoRA (`training/train_spec2rtl_qwen3b_colab.ipynb`):** Template `qwen-2.5`, **1,637 mẫu** thuần Gemini Teacher CoT (~205 steps, `1 epoch`, `learning_rate=2e-4`, loss hội tụ từ **~1.61** xuống **~0.56–0.58** — `docs/sft_loss_convergence.png`).
+    2. **DPO Alignment (`training/train_spec2rtl_qwen3b_dpo_colab.ipynb`):** `PatchDPOTrainer()` + `DPOTrainer`, **1,794 cặp** Teacher DPO (~225 steps, `ref_model=None`, `beta=0.1`, `learning_rate=5e-6`, `1 epoch`, `max_prompt_length=768`, `max_length=2048`).
   - **Phân tích biểu đồ hội tụ thực nghiệm (`docs/dpo_loss_convergence.png`):**
-    * Quá trình DPO chạy **137 bước** (step 1 $\rightarrow$ 137): Loss khởi đầu quanh **~0.693** trong ~12 bước warmup đầu, sau đó giảm dốc ổn định xuống vùng **~0.23–0.48** cuối kỳ và kết thúc tại **~0.29** (step 137).
+    * Quá trình DPO chạy **225 bước** (step 1 $\rightarrow$ 225): Loss khởi đầu quanh **~0.687** (step 10), giảm mượt xuống ổn định vùng **~0.07–0.13** ở cuối chu kỳ (step 130–220); `rewards/accuracies` đạt **97.5%** và `rewards/margins` tăng lên **+2.53** tại step 100.
   - **Đóng gói chạy Offline (`models/`):**
-    * Xuất 2 bộ trọng số độc lập: `models/qwen2.5_3b_verilog_lora/` và `models/qwen2.5_3b_verilog_dpo/` (mỗi `adapter_model.safetensors` **~114.25 MB** / 119,801,528 bytes, `peft_version="0.21.2"`).
-    * Nạp suy luận offline qua `models/run_inference.py` (`temperature=0.2`, `top_p=0.9`, `max_new_tokens=1024`), có Domain Guard và fallback an toàn về `agent/rtl_generator.py` nếu thiếu PyTorch/GPU.
+    * Xuất 2 bộ trọng số LoRA (`models/qwen2.5_3b_verilog_lora/`, `models/qwen2.5_3b_verilog_dpo/`, mỗi `adapter_model.safetensors` **~114.25 MB**) cùng bản lượng tử **`models/Qwen2.5-Coder-3B-Instruct.Q4_K_M.gguf` (~1.84 GB)** chạy offline qua `llama-cpp-python`.
+    * Nạp suy luận offline qua `models/run_inference.py` (`temperature=0.2`, `top_p=0.9`, `n_ctx=3072`, `max_tokens=2048`), có Domain Guard và fallback an toàn về `agent/rtl_generator.py`.
+    * Thực nghiệm `--use-distilled` trên 6 đặc tả `specs/` đạt **5/6 mạch pass ModelSim + Quartus trực tiếp từ AI 3B** (và **6/6** khi kết hợp fallback an toàn), **20/20** Robustness.
 * **Hình ảnh / Sơ đồ gợi ý:**
-  - Biểu đồ hội tụ DPO Loss thực tế từ repo: `![Biểu đồ hội tụ DPO Loss](dpo_loss_convergence.png)` *(đường dẫn repo: `docs/dpo_loss_convergence.png`)*.
+  - Biểu đồ hội tụ SFT & DPO Loss thực tế từ repo: `![Biểu đồ hội tụ SFT Loss](sft_loss_convergence.png)` & `![Biểu đồ hội tụ DPO Loss](dpo_loss_convergence.png)` *(đường dẫn repo: `docs/sft_loss_convergence.png`, `docs/dpo_loss_convergence.png`)*.
 * **Lời thoại thuyết trình (~50s):**
   > *"Bước 4 và Bước 5 hoàn thiện bộ não AI của hệ thống với chi phí 0 đồng trên GPU T4 của Google Colab nhờ thư viện Unsloth 4-bit.*  
-  > *Đầu tiên, mô hình `Qwen2.5-Coder-3B-Instruct` được huấn luyện SFT LoRA (rank 16) trên 1,098 mẫu sạch để nắm vững cấu trúc Verilog và suy luận CoT. Tiếp theo, mô hình bước vào pha DPO Alignment với hệ số `beta=0.1` trên 1,098 cặp dữ liệu tiêm lỗi.*  
-  > *Như Thầy thấy trên biểu đồ thực nghiệm `dpo_loss_convergence.png`: qua 137 bước huấn luyện, đường DPO Loss giảm đều đặn từ mức khởi điểm lý thuyết ~0.693 xuống còn khoảng 0.29 ở cuối chu kỳ. Sau khi train xong, hai bộ adapter LoRA (~114.25 MB mỗi bộ) được đóng gói về máy local tại thư mục `models/` để chạy offline bảo mật hoàn toàn mã nguồn thiết kế."*
+  > *Đầu tiên, mô hình `Qwen2.5-Coder-3B-Instruct` được huấn luyện SFT LoRA (rank 16) trên 1,637 mẫu Teacher CoT sạch (loss giảm từ 1.61 xuống 0.56). Tiếp theo, mô hình bước vào pha DPO Alignment với hệ số `beta=0.1` trên 1,794 cặp dữ liệu đối chiếu.*  
+  > *Như Thầy thấy trên biểu đồ thực nghiệm `dpo_loss_convergence.png`: qua 225 bước huấn luyện, đường DPO Loss giảm đều đặn từ mức khởi điểm lý thuyết ~0.687 xuống còn khoảng 0.07–0.13 ở cuối chu kỳ. Sau khi train xong, nhóm đóng gói cả adapter LoRA và bản GGUF `Q4_K_M` (~1.84 GB) về máy local tại `models/` để chạy offline qua `run_inference.py`."*
 
 ---
 
