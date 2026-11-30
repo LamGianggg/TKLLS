@@ -24,7 +24,7 @@
 * Ba mũi tên xanh đẩy nguyên văn đặc tả song song vào 3 bước phân tích đầu tiên trong **Cụm 1**.
 * **Code thực thi:** [`SpecAnalyzer.__init__()`](agent/spec_analyzer.py#L58) (nạp & giải quyết đường dẫn spec) $\leftarrow$ gọi từ [`run_single_spec()`](agent/run_spec2rtl.py#L182).
 
-### 2.2. Cụm 1 — `1. Iterative Understanding & Planning` (`agent/spec_analyzer.py`, `agent/knowledge_matcher.py`)
+### 2.2. Cụm 1 — `1. Iterative Understanding & Planning` *(Hiểu đặc tả & Lập kế hoạch)* (`agent/spec_analyzer.py`, `agent/knowledge_matcher.py`)
 Cụm này chạy tuần tự từ trên xuống qua **4 hộp kiểm chéo** để khóa chặt hợp đồng chân cắm và loại bỏ đề bài sai miền trước khi sinh code:
 1. **`Spec & Port Analyzer` (`spec_analyzer.py`):**
    * Chuẩn hóa tiếng Việt không dấu (`remove_vietnamese_accents()`), bóc tên module (`extract_module_name()`), và trích danh sách cổng `input`/`output`/`inout` + độ rộng bus `[N-1:0]` theo **3 tầng ưu tiên** (`extract_ports()`: Bảng Markdown $\to$ Danh sách $\to$ Văn xuôi).
@@ -51,7 +51,7 @@ Thay thế hoàn toàn tầng `Sub-Func C++ / HLS` của bài báo gốc bằng 
 4. **`4. Self-Check TB Spec`:** Kịch bản Testbench tự chấm điểm theo đúng họ mạch 70% ([`generate_tb_from_spec()`](agent/tb_generator.py#L298)).
 *(Mũi tên xám đi thẳng xuống Cụm 2 để khóa chặt hợp đồng thiết kế trong suốt quá trình sinh mã và kiểm chứng.)*
 
-### 2.4. Cụm 2 — `2. Direct RTL Coding & Dual-Verifier Harness`
+### 2.4. Cụm 2 — `2. Direct RTL Coding & Dual-Verifier Harness` *(Sinh mã RTL & Kiểm chứng 2 tầng)*
 * **Hàng trên (Sinh mã & Ép chuẩn):**
   1. **`Qwen2.5-3B DPO` (`models/run_inference.py`):** Khi bật `--use-distilled`, gọi `generate_verilog(use_rag=True)` (ưu tiên `.gguf` qua `llama_cpp` $\to$ PyTorch LoRA). Nếu chưa bật cờ, chưa có trọng số trong `models/`, hoặc output AI chưa có `module ... endmodule` hợp lệ (`_extract_verilog_code()`), hệ thống kích hoạt **trạng thái `FALLBACK`** chuyển êm về `RTLGenerator.generate_from_spec()`.
      * **Code thực thi:** [`generate_verilog()`](models/run_inference.py#L49), [`_fallback_rtl_generator()`](models/run_inference.py#L19); điều phối `--use-distilled` tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L163) (`_extract_verilog_code()` `L163`, `if DungAiChinh:` `L295`).
@@ -67,7 +67,7 @@ Thay thế hoàn toàn tầng `Sub-Func C++ / HLS` của bài báo gốc bằng 
      * **`FAIL` (Mũi tên đỏ sang Cụm 3):** Lỗi biên dịch `stage="compile"`, timeout 60s, hoặc assertion báo `[FAIL]`.
      * **Code thực thi:** [`run_flow()`](agent/simulator.py#L229), [`run_modelsim_flow()`](agent/simulator.py#L133), [`run_iverilog_flow()`](agent/simulator.py#L35).
 
-### 2.5. Cụm 3 — `3. Adaptive Reflection (Max 3 vòng)` (`agent/reflection_loop.py`)
+### 2.5. Cụm 3 — `3. Adaptive Reflection (Max 3 vòng)` *(Tự phản hồi & sửa lỗi, tối đa 3 vòng)* (`agent/reflection_loop.py`)
 Khi ModelSim báo `FAIL`, hệ thống tự sửa lỗi tối đa **`max_retries = 3` vòng**:
 1. **`Analysis Agent`:** Đọc log ModelSim, bắt đúng file/dòng lỗi và phân loại (`compile` syntax, `TIMEOUT` treo FSM, hoặc `MISMATCH`/`FAIL` sai logic) qua [`diagnose_error()`](agent/reflection_loop.py#L23).
 2. **`Reflection Agent` $\to$ `Candidate Actions (5 chiến lược)`** trong [`apply_auto_repair()`](agent/reflection_loop.py#L70):
@@ -78,7 +78,7 @@ Khi ModelSim báo `FAIL`, hệ thống tự sửa lỗi tối đa **`max_retries
    * *5. Dừng nếu vượt phạm vi* (trả `False` khi hết 3 vòng trong [`execute_closed_loop_flow()`](agent/reflection_loop.py#L186) $\to$ chuyển sang nhánh báo `THẤT BẠI` tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L447)).
 3. Mũi tên **`Tự vá RTL/TB`** đưa file vừa sửa quay lại Cụm 2 để mô phỏng lại (`execute_closed_loop_flow()` gọi từ [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L372)).
 
-### 2.6. Cụm 4 — `4. EDA Synthesis & Visual Output` & Vòng nạp ngược DB
+### 2.6. Cụm 4 — `4. EDA Synthesis & Visual Output` *(Tổng hợp FPGA & Xuất sơ đồ trực quan)* & Vòng nạp ngược DB
 Mạch đạt **`PASS 100%`** được đóng gói thành hồ sơ FPGA hoàn chỉnh:
 1. **`Port & Cyclone II`:** Gọi `quartus_map.exe` tổng hợp thật lên **Altera Cyclone II** đọc `LEs`, `FFs`, `Pins` từ `.map.summary` qua [`parse_quartus_map_summary()`](agent/synthesis_profiler.py#L17) & [`profile_module()`](agent/synthesis_profiler.py#L121); kiểm toán chân tín hiệu **4 chiều** ($\text{Spec} \equiv \text{RTL} \equiv \text{BSF} \equiv \text{BDF}$) qua [`PortAuditor.audit()`](agent/port_auditor.py#L18) (gọi tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L395-L410)).
 2. **`BDF & VWF Gen`:** Sinh Project Quartus (`.qpf`, `.qsf`), Symbol (`.bsf`), Schematic (`.bdf`), và Vector Waveform (`.vwf`) qua [`setup_quartus_and_bdf()`](agent/run_spec2rtl.py#L61), [`generate_bdf()`](agent/bdf_generator.py#L140), [`generate_vwf_from_rtl()`](agent/vwf_generator.py#L152) (gọi tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L384)).
