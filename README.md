@@ -49,7 +49,7 @@ Thay thế hoàn toàn tầng `Sub-Func C++ / HLS` của bài báo gốc bằng 
 2. **`2. RAG Top-K Context`:** Tối đa 2 mẫu Verilog tham khảo gần nhất ([`format_rag_context()`](agent/knowledge_matcher.py#L1490)).
 3. **`3. RTL Gen Strategy`:** Chọn `Qwen2.5-3B DPO` (`--use-distilled`) hoặc `RTLGenerator` ([`run_single_spec()`](agent/run_spec2rtl.py#L295)).
 4. **`4. Self-Check TB Spec`:** Kịch bản Testbench tự chấm điểm theo đúng họ mạch 70% ([`generate_tb_from_spec()`](agent/tb_generator.py#L298)).
-*(Hai mũi tên đứt 2 chiều giữ cho Cụm 2 luôn bám sát hợp đồng thiết kế này.)*
+*(Mũi tên xám đi thẳng xuống Cụm 2 để khóa chặt hợp đồng thiết kế trong suốt quá trình sinh mã và kiểm chứng.)*
 
 ### 2.4. Cụm 2 — `2. Direct RTL Coding & Dual-Verifier Harness`
 * **Hàng trên (Sinh mã & Ép chuẩn):**
@@ -86,8 +86,8 @@ Mạch đạt **`PASS 100%`** được đóng gói thành hồ sơ FPGA hoàn ch
 
 ### 2.7. Cụm 5 — `5. Chưng cất Tri thức Offline & Nạp Trọng Số Student` (`training/`)
 Pipeline chuẩn bị trọng số AI ngoại tuyến:
-1. **`Nguồn Dữ liệu Gốc`:** **VerilogDB** (`Rohan-code/Verilog_DB_read`, 40.755 mẫu) + **100 Prompts CE118** (+ benchmarks), trích xuất bởi [`extract_prompts_from_pdf()`](training/distill_teacher_cot.py#L87) & [`extract_extra_specs()`](training/distill_teacher_cot.py#L153).
-2. **`Gemini Teacher (API)`:** `gemini-3.1-flash-lite` sinh suy luận CoT từng mạch + mã Verilog-2001 qua [`call_gemini_teacher()`](training/distill_teacher_cot.py#L192).
+1. **`Nguồn Dữ liệu Gốc`:** **VerilogDB** (`Rohan-code/Verilog_DB_read`, `40.755` mẫu gốc $\to$ lọc `1.585` đề sạch) + **100 Prompts CE118** (+ benchmarks/specs), trích xuất bởi [`extract_prompts_from_pdf()`](training/distill_teacher_cot.py#L87), [`extract_extra_specs()`](training/distill_teacher_cot.py#L153) & [`verilogdb_sampler.py`](training/verilogdb_sampler.py).
+2. **`Gemini Teacher (API)`:** `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite` sinh suy luận CoT từng mạch + mã Verilog-2001 qua [`call_gemini_teacher()`](training/distill_teacher_cot.py#L192).
 3. **`Truth Oracle 3 tầng`:** Lọc qua `SpecAnalyzer` + `AST Linter` + `ModelSim vlog.exe` trong [`verify_with_truth_oracle()`](training/distill_teacher_cot.py#L290) và đóng gói bằng [`merge_and_export()`](training/distill_teacher_cot.py#L435) (tập hiện tại trên repo đạt **`1,637` mẫu Teacher CoT**, **`2,724` mẫu SFT**, **`1,794` cặp Teacher DPO** / **`2,881` cặp DPO hợp nhất**); các ca lần 1 lỗi được gửi cho Teacher tự sửa để thu **`157` cặp DPO thật**.
 4. **`Train Colab T4 (Qwen2.5-3B)`:** Chạy [`train_spec2rtl_qwen3b_colab.ipynb`](training/train_spec2rtl_qwen3b_colab.ipynb) (SFT LoRA `r=16`, loss `1.61 -> 0.56`) $\to$ [`train_spec2rtl_qwen3b_dpo_colab.ipynb`](training/train_spec2rtl_qwen3b_dpo_colab.ipynb) (DPO `beta=0.1`, loss `0.687 -> 0.07–0.13`), xuất LoRA Adapter & **GGUF `Q4_K_M` (~1.84 GB)** đặt vào `models/` (mũi tên **`Nạp trọng số 3B`**) để chạy offline qua `--use-distilled`.
 
@@ -95,8 +95,8 @@ Pipeline chuẩn bị trọng số AI ngoại tuyến:
 
 | Trạng thái kết thúc | Nơi phát sinh | Ý nghĩa & Hành động |
 | :--- | :--- | :--- |
-| **`REJECTED (OUT OF SCOPE)`** | Cụm 1 (`Domain Guard`) | Đề là Analog / High-Speed PHY / văn bản phi kỹ thuật $\to$ từ chối an toàn. |
-| **`REJECTED (ARCHITECTURAL BOUNDARY)`** | Cụm 1 (`30% Guard`) | Đề là hệ thống `SOC_AI` / Systolic Array quá lớn (`30%`) $\to$ yêu cầu tách nhỏ theo khối `70%`. |
+| **`REJECT / FAIL` (`OUT OF SCOPE`)** | Cụm 1 (`Domain Guard` $\to$ nhánh `Guard Từ Chối`) | Đề là Analog / High-Speed PHY / văn bản phi kỹ thuật $\to$ từ chối an toàn ngay tại Cụm 1. |
+| **`REJECT / FAIL` (`ARCHITECTURAL BOUNDARY`)** | Cụm 1 (`30% Guard` $\to$ nhánh `Guard Từ Chối`) | Đề là hệ thống `SOC_AI` / Systolic Array quá lớn (`30%`) $\to$ yêu cầu tách nhỏ theo khối `70%`. |
 | **`FALLBACK -> RTLGenerator`** | Cụm 2 (`Qwen2.5-3B DPO`) | Chưa bật `--use-distilled`, chưa có trọng số `models/`, hoặc output AI lỗi $\to$ tự chuyển sang bộ sinh RTL dự phòng. |
 | **`FAIL -> ADAPTIVE REFLECTION`** | Cụm 2 $\to$ Cụm 3 | Lỗi biên dịch `vlog` hoặc sai assertion `vsim` $\to$ tự vá theo 5 chiến lược và chạy lại (tối đa 3 vòng). |
 | **`FAILED` (sau 3 vòng Reflection)** | Cụm 3 (`ReflectionAgent`) | Hết 3 lần tự vá hoặc lỗi vượt mẫu vá $\to$ dừng và in báo cáo chẩn đoán gốc. |
