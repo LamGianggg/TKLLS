@@ -26,51 +26,51 @@
 
 ### 2.2. Cụm 1 — `1. Iterative Understanding & Planning` *(Hiểu đặc tả & Lập kế hoạch)* (`agent/spec_analyzer.py`, `agent/knowledge_matcher.py`)
 Cụm này chạy tuần tự từ trên xuống qua **4 hộp kiểm chéo** để khóa chặt hợp đồng chân cắm và loại bỏ đề bài sai miền trước khi sinh code:
-1. **`Spec & Port Analyzer` (`spec_analyzer.py`):**
+1. **`Spec & Port Analyzer` *(Phân tích đặc tả & Cổng I/O)* (`spec_analyzer.py`):**
    * Chuẩn hóa tiếng Việt không dấu (`remove_vietnamese_accents()`), bóc tên module (`extract_module_name()`), và trích danh sách cổng `input`/`output`/`inout` + độ rộng bus `[N-1:0]` theo **3 tầng ưu tiên** (`extract_ports()`: Bảng Markdown $\to$ Danh sách $\to$ Văn xuôi).
    * **Code thực thi:** [`agent/spec_analyzer.py`](agent/spec_analyzer.py#L18) (`remove_vietnamese_accents()` `L18`, `extract_module_name()` `L93`, `extract_ports()` `L316`).
-2. **`Domain & 30% Guard` (Lá chắn đầu vào theo chiến lược 70/30 — nhánh `Guard Từ Chối -> REJECT / FAIL`):**
+2. **`Domain & 30% Guard` *(Lá chắn miền & Giới hạn kiến trúc 70/30 — nhánh `Guard Từ Chối -> REJECT / FAIL`)*:**
    * **Trạng thái dừng `REJECTED (OUT OF SCOPE)`:** Chặn sớm và giải thích lý do nếu đề thuộc mạch tương tự (`ANALOG_AMS`: `op-amp`, `analog`, `bandgap`, `analog pll`), khối vật lý cao tần (`HIGH_SPEED_PHY`: `pcie/ddr4/ddr5/serdes/usb3 phy`), hoặc văn bản không liên quan phần cứng (`IRRELEVANT_INPUT`).
    * **Trạng thái dừng `REJECTED (ARCHITECTURAL BOUNDARY)`:** Chặn sinh nguyên khối 1-prompt đối với **30% hệ thống lõi phức hợp** (`SOC_AI`, `top_soc`, `systolic array processor`, `ai accelerator core`, `npu_core`, `dma+relu+ai`), yêu cầu tách nhỏ thành từng khối phổ thông độc lập.
    * Nếu vượt qua 2 cửa này, bài toán thuộc **70% khối hạ tầng phổ thông** (Counter, Timer, UART/SPI/I2C, FIFO, ALU, Decoder, PWM, FSM…) và đi tiếp xuống bước 3.
    * **Code thực thi:** [`check_unsupported_domain()`](agent/spec_analyzer.py#L179), [`is_30_percent_architecture()`](agent/spec_analyzer.py#L146), [`classify_system()`](agent/spec_analyzer.py#L241); kiểm tra dừng sớm tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L237).
-3. **`Hybrid RAG Retrieval (DB)` (`knowledge_matcher.py`):**
+3. **`Hybrid RAG Retrieval (DB)` *(Truy xuất tri thức lai)* (`knowledge_matcher.py`):**
    * Tra cứu thiết kế tham khảo trên kho tri thức gồm **`hardware_db.json` (690 mẫu sạch)** + **`1,637 mẫu Teacher CoT`** nạp trong RAM từ **`dataset_teacher_distilled.json`**.
    * Dùng **RRF (Reciprocal Rank Fusion)** trộn 4 tín hiệu song song: từ điển `KHAI_NIEM_PHAN_CUNG` + **BM25** (khóa chặt tên giao thức, bit-width) + **Character 3-gram Jaccard** + **Semantic Vector** (tự động chọn `fastembed` ONNX CPU $\to$ cache `hardware_embeddings.npz` + `gemini-embedding-001` $\to$ fallback offline `TfidfVectorizer + TruncatedSVD`).
    * Xuất 2 nhánh: (a) đưa mức độ khớp (`EXACT` $\ge 0.70$, `SIMILAR` $\ge 0.35$, `CUSTOM` $< 0.35$) xuống hộp 4, và (b) **mũi tên đứt `RAG`** gọi `format_rag_context(spec_text, top_k=2)` (ngưỡng $\ge 0.28$, tối đa `45` dòng/mẫu) gửi sang `Qwen2.5-3B DPO`.
    * **Code thực thi:** [`_khoi_tao_vector_backend()`](agent/knowledge_matcher.py#L693), [`_cham_diem_hybrid()`](agent/knowledge_matcher.py#L1281), [`search_by_mode()`](agent/knowledge_matcher.py#L1419), [`search()`](agent/knowledge_matcher.py#L1475), [`format_rag_context()`](agent/knowledge_matcher.py#L1490); nạp vào prompt tại [`models/run_inference.py`](models/run_inference.py#L93-L102).
-4. **`Port & Plan Verifier` (kiểm chéo $\uparrow\downarrow$ với Hộp 3):**
+4. **`Port & Plan Verifier` *(Kiểm chéo cổng & Lập kế hoạch)* (kiểm chéo $\uparrow\downarrow$ với Hộp 3):**
    * Đối soát lại **Port Contract** với phân loại mạch và kết quả RAG để chốt chiến lược sinh mã (`VENDING`/`ELEVATOR`/`TRAFFIC`, luồng AI `--use-distilled`, hoặc `RTLGenerator`), rồi đẩy qua mũi tên **`Impl. Plan`**.
    * **Code thực thi:** [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L229) (`classify_system()`, `BangMachMau`, và rẽ nhánh cho mọi mạch 70%).
 
 ### 2.3. Thanh giữa trên — `Implementation Plan (Kế hoạch Thiết kế Trực tiếp)`
 Thay thế hoàn toàn tầng `Sub-Func C++ / HLS` của bài báo gốc bằng **4 gói kế hoạch chốt cứng** đi thẳng xuống Verilog-2001:
-1. **`1. Port Contract`:** Tên module và danh sách cổng/bit-width bất biến từ Cụm 1 ([`extract_module_name()`](agent/spec_analyzer.py#L93) & [`extract_ports()`](agent/spec_analyzer.py#L316)).
-2. **`2. RAG Top-K Context`:** Tối đa 2 mẫu Verilog tham khảo gần nhất ([`format_rag_context()`](agent/knowledge_matcher.py#L1490)).
-3. **`3. RTL Gen Strategy`:** Chọn `Qwen2.5-3B DPO` (`--use-distilled`) hoặc `RTLGenerator` ([`run_single_spec()`](agent/run_spec2rtl.py#L295)).
-4. **`4. Self-Check TB Spec`:** Kịch bản Testbench tự chấm điểm theo đúng họ mạch 70% ([`generate_tb_from_spec()`](agent/tb_generator.py#L298)).
+1. **`1. Port Contract` *(Hợp đồng cổng)*:** Tên module và danh sách cổng/bit-width bất biến từ Cụm 1 ([`extract_module_name()`](agent/spec_analyzer.py#L93) & [`extract_ports()`](agent/spec_analyzer.py#L316)).
+2. **`2. RAG Top-K Context` *(Ngữ cảnh tham khảo RAG)*:** Tối đa 2 mẫu Verilog tham khảo gần nhất ([`format_rag_context()`](agent/knowledge_matcher.py#L1490)).
+3. **`3. RTL Gen Strategy` *(Chiến lược sinh RTL)*:** Chọn `Qwen2.5-3B DPO` (`--use-distilled`) hoặc `RTLGenerator` ([`run_single_spec()`](agent/run_spec2rtl.py#L295)).
+4. **`4. Self-Check TB Spec` *(Đặc tả Testbench tự kiểm)*:** Kịch bản Testbench tự chấm điểm theo đúng họ mạch 70% ([`generate_tb_from_spec()`](agent/tb_generator.py#L298)).
 *(Mũi tên xám đi thẳng xuống Cụm 2 để khóa chặt hợp đồng thiết kế trong suốt quá trình sinh mã và kiểm chứng.)*
 
 ### 2.4. Cụm 2 — `2. Direct RTL Coding & Dual-Verifier Harness` *(Sinh mã RTL & Kiểm chứng 2 tầng)*
 * **Hàng trên (Sinh mã & Ép chuẩn):**
   1. **`Qwen2.5-3B DPO` (`models/run_inference.py`):** Khi bật `--use-distilled`, gọi `generate_verilog(use_rag=True)` (ưu tiên `.gguf` qua `llama_cpp` $\to$ PyTorch LoRA). Nếu chưa bật cờ, chưa có trọng số trong `models/`, hoặc output AI chưa có `module ... endmodule` hợp lệ (`_extract_verilog_code()`), hệ thống kích hoạt **trạng thái `FALLBACK`** chuyển êm về `RTLGenerator.generate_from_spec()`.
      * **Code thực thi:** [`generate_verilog()`](models/run_inference.py#L49), [`_fallback_rtl_generator()`](models/run_inference.py#L19); điều phối `--use-distilled` tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L163) (`_extract_verilog_code()` `L163`, `if DungAiChinh:` `L295`).
-  2. **`RTLPortEnforcer` (`agent/rtl_generator.py`):** Đối chiếu với `Port Contract`, ép lại header `module ... (...);` khớp **100%** tên, hướng và độ rộng bit (nối nội bộ cổng thừa hoặc gán mặc định nếu thiếu).
+  2. **`RTLPortEnforcer` *(Ép khớp cổng RTL)* (`agent/rtl_generator.py`):** Đối chiếu với `Port Contract`, ép lại header `module ... (...);` khớp **100%** tên, hướng và độ rộng bit (nối nội bộ cổng thừa hoặc gán mặc định nếu thiếu).
      * **Code thực thi:** [`RTLPortEnforcer.enforce()`](agent/rtl_generator.py#L22) & [`RTLGenerator.generate_from_spec()`](agent/rtl_generator.py#L120).
-  3. **`Self-Check TB (70%)` (`agent/tb_generator.py`):** Đọc cổng thật của RTL để sinh `sim/tb_<tên_mạch>.v` chuẩn IEEE 1364-2001 có chuỗi reset an toàn (`#22; ... #2;`), **Verification Scoreboard** tự kiểm chứng Đúng/Sai cho các họ mạch 70% (Counter/BCD/Gray, FIFO, Shift Register, Decoder/Mux/Priority Encoder, ALU/Adder/Multiplier/Comparator, PWM/Timer, Ready/Valid, Digital Lock), kèm Watchdog timeout, in `[PASS]` / `[FAIL]` / `[SUCCESS]` và `$finish`.
+  3. **`Self-Check TB (70%)` *(Testbench tự kiểm chứng)* (`agent/tb_generator.py`):** Đọc cổng thật của RTL để sinh `sim/tb_<tên_mạch>.v` chuẩn IEEE 1364-2001 có chuỗi reset an toàn (`#22; ... #2;`), **Verification Scoreboard** tự kiểm chứng Đúng/Sai cho các họ mạch 70% (Counter/BCD/Gray, FIFO, Shift Register, Decoder/Mux/Priority Encoder, ALU/Adder/Multiplier/Comparator, PWM/Timer, Ready/Valid, Digital Lock), kèm Watchdog timeout, in `[PASS]` / `[FAIL]` / `[SUCCESS]` và `$finish`.
      * **Code thực thi:** [`_build_reset_sequence()`](agent/tb_generator.py#L183), [`_emit_assert()`](agent/tb_generator.py#L204), [`generate_tb_from_spec()`](agent/tb_generator.py#L298), [`generate_generic_tb()`](agent/tb_generator.py#L2500).
 * **Hàng dưới (Hai trọng tài kiểm chứng `Dual Verifier`):**
-  1. **`Verifier 1: AST Static Linter` (`agent/verilog_linter.py`):** Chuẩn hóa `$display("%!")` và dấu phẩy thừa (`sanitize_file()`), kiểm tra cân bằng `begin/end`, `case/endcase`, `module/endmodule`, và quét sạch **3 lỗi phần cứng chí mạng**: `DANGLING_INPUT` / `UNASSIGNED_OUTPUT`, `INFERRED_LATCH`, `BLOCKING_IN_SEQUENTIAL` / `NONBLOCKING_IN_COMBINATIONAL`.
+  1. **`Verifier 1: AST Static Linter` *(Kiểm tĩnh cú pháp & cấu trúc phần cứng)* (`agent/verilog_linter.py`):** Chuẩn hóa `$display("%!")` và dấu phẩy thừa (`sanitize_file()`), kiểm tra cân bằng `begin/end`, `case/endcase`, `module/endmodule`, và quét sạch **3 lỗi phần cứng chí mạng**: `DANGLING_INPUT` / `UNASSIGNED_OUTPUT`, `INFERRED_LATCH`, `BLOCKING_IN_SEQUENTIAL` / `NONBLOCKING_IN_COMBINATIONAL`.
      * **Code thực thi:** [`sanitize_verilog_code()`](agent/verilog_linter.py#L24), [`extract_module_info()`](agent/verilog_linter.py#L75), [`check_dangling_pins()`](agent/verilog_linter.py#L126), [`check_inferred_latches_and_races()`](agent/verilog_linter.py#L166), [`lint_check()`](agent/verilog_linter.py#L225), [`lint_file()`](agent/verilog_linter.py#L285); chạy tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L360).
-  2. **`Verifier 2: ModelSim Oracle` (`agent/simulator.py`):** Biên dịch bằng `vlog.exe` và mô phỏng batch bằng `vsim.exe -c -do "run -all; quit"` (tự fallback `iverilog`/`vvp` nếu máy không có ModelSim).
+  2. **`Verifier 2: ModelSim Oracle` *(Trọng tài mô phỏng ModelSim)* (`agent/simulator.py`):** Biên dịch bằng `vlog.exe` và mô phỏng batch bằng `vsim.exe -c -do "run -all; quit"` (tự fallback `iverilog`/`vvp` nếu máy không có ModelSim).
      * **`PASS 100%` (Mũi tên xanh lên Cụm 4):** Kết thúc sạch (`$finish` hoặc `[SUCCESS]`/`PASSED`) và 0 lỗi (`** Error:`, `[FAIL]`, `MISMATCH`, `TIMEOUT`).
      * **`FAIL` (Mũi tên đỏ sang Cụm 3):** Lỗi biên dịch `stage="compile"`, timeout 60s, hoặc assertion báo `[FAIL]`.
      * **Code thực thi:** [`run_flow()`](agent/simulator.py#L229), [`run_modelsim_flow()`](agent/simulator.py#L133), [`run_iverilog_flow()`](agent/simulator.py#L35).
 
 ### 2.5. Cụm 3 — `3. Adaptive Reflection (Max 3 vòng)` *(Tự phản hồi & sửa lỗi, tối đa 3 vòng)* (`agent/reflection_loop.py`)
 Khi ModelSim báo `FAIL`, hệ thống tự sửa lỗi tối đa **`max_retries = 3` vòng**:
-1. **`Analysis Agent`:** Đọc log ModelSim, bắt đúng file/dòng lỗi và phân loại (`compile` syntax, `TIMEOUT` treo FSM, hoặc `MISMATCH`/`FAIL` sai logic) qua [`diagnose_error()`](agent/reflection_loop.py#L23).
-2. **`Reflection Agent` $\to$ `Candidate Actions (5 chiến lược)`** trong [`apply_auto_repair()`](agent/reflection_loop.py#L70):
+1. **`Analysis Agent` *(Tác tử chẩn đoán lỗi)*:** Đọc log ModelSim, bắt đúng file/dòng lỗi và phân loại (`compile` syntax, `TIMEOUT` treo FSM, hoặc `MISMATCH`/`FAIL` sai logic) qua [`diagnose_error()`](agent/reflection_loop.py#L23).
+2. **`Reflection Agent` $\to$ `Candidate Actions (5 chiến lược)` *(Tác tử tự vá & 5 chiến lược sửa lỗi)*:** trong [`apply_auto_repair()`](agent/reflection_loop.py#L70):
    * *1. Vá tên module instance lệch* (`Instantiation of '...' failed`, `L92-L112`).
    * *2. Sửa `$display(%!)` & lỗi cú pháp/dấu phẩy* + chạy lại `VerilogLinter.sanitize_verilog_code()` (`L115-L140`).
    * *3. Tái tạo TB khớp cổng* (`Port '...' not found` $\to$ gọi `TBGenerator.generate_generic_tb()`, `L143-L155`).
@@ -80,8 +80,8 @@ Khi ModelSim báo `FAIL`, hệ thống tự sửa lỗi tối đa **`max_retries
 
 ### 2.6. Cụm 4 — `4. EDA Synthesis & Visual Output` *(Tổng hợp FPGA & Xuất sơ đồ trực quan)* & Vòng nạp ngược DB
 Mạch đạt **`PASS 100%`** được đóng gói thành hồ sơ FPGA hoàn chỉnh:
-1. **`Port & Cyclone II`:** Gọi `quartus_map.exe` tổng hợp thật lên **Altera Cyclone II** đọc `LEs`, `FFs`, `Pins` từ `.map.summary` qua [`parse_quartus_map_summary()`](agent/synthesis_profiler.py#L17) & [`profile_module()`](agent/synthesis_profiler.py#L121); kiểm toán chân tín hiệu **4 chiều** ($\text{Spec} \equiv \text{RTL} \equiv \text{BSF} \equiv \text{BDF}$) qua [`PortAuditor.audit()`](agent/port_auditor.py#L18) (gọi tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L395-L410)).
-2. **`BDF & VWF Gen`:** Sinh Project Quartus (`.qpf`, `.qsf`), Symbol (`.bsf`), Schematic (`.bdf`), và Vector Waveform (`.vwf`) qua [`setup_quartus_and_bdf()`](agent/run_spec2rtl.py#L61), [`generate_bdf()`](agent/bdf_generator.py#L140), [`generate_vwf_from_rtl()`](agent/vwf_generator.py#L152) (gọi tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L384)).
+1. **`Port & Cyclone II` *(Kiểm toán cổng & Tổng hợp FPGA Cyclone II)*:** Gọi `quartus_map.exe` tổng hợp thật lên **Altera Cyclone II** đọc `LEs`, `FFs`, `Pins` từ `.map.summary` qua [`parse_quartus_map_summary()`](agent/synthesis_profiler.py#L17) & [`profile_module()`](agent/synthesis_profiler.py#L121); kiểm toán chân tín hiệu **4 chiều** ($\text{Spec} \equiv \text{RTL} \equiv \text{BSF} \equiv \text{BDF}$) qua [`PortAuditor.audit()`](agent/port_auditor.py#L18) (gọi tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L395-L410)).
+2. **`BDF & VWF Gen` *(Sinh sơ đồ nguyên lý & Dạng sóng)*:** Sinh Project Quartus (`.qpf`, `.qsf`), Symbol (`.bsf`), Schematic (`.bdf`), và Vector Waveform (`.vwf`) qua [`setup_quartus_and_bdf()`](agent/run_spec2rtl.py#L61), [`generate_bdf()`](agent/bdf_generator.py#L140), [`generate_vwf_from_rtl()`](agent/vwf_generator.py#L152) (gọi tại [`agent/run_spec2rtl.py`](agent/run_spec2rtl.py#L384)).
 3. **Vòng nạp ngược DB (mũi tên đứt xanh dương vòng ngoài cùng):** Khi mô phỏng đạt `passed is True` **và** qua sạch `VerilogLinter.lint_file()`, [`run_spec2rtl.py`](agent/run_spec2rtl.py#L423) gọi [`save_verified_design()`](agent/knowledge_matcher.py#L1541) (lọc bỏ prefix rác `test_`, `tc`, `web_spec_`, `custom_hw_module`, chống trùng tên & trùng hash **MD5**) để nạp ngược vào `knowledge_base/hardware_db.json` cho Cụm 1.
 
 ### 2.7. Cụm 5 — `5. Chưng cất Tri thức Offline & Nạp Trọng Số Student` (`training/`)
