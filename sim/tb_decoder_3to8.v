@@ -1,7 +1,7 @@
 //==============================================================================
 // Testbench: tb_decoder_3to8
-// Mo ta: Testbench tu kiem tra cho thiet ke decoder_3to8
-// Tieu chuan kiem dinh: VeriPrefer (arXiv:2504.15804)
+// Description: Autonomous Self-Checking Testbench for decoder_3to8
+// Standard: IEEE 1364-2001 (ModelSim / VeriPrefer Verification Harness)
 //==============================================================================
 `timescale 1ns / 1ps
 
@@ -11,9 +11,9 @@ module tb_decoder_3to8;
     reg           en;
     wire [7:0]    y;
 
-    integer total_tests = 0;
-    integer passed_tests = 0;
-    integer failed_tests = 0;
+    integer total_tests;
+    integer passed_tests;
+    integer failed_tests;
 
     decoder_3to8 dut (
         .a(a),
@@ -21,92 +21,135 @@ module tb_decoder_3to8;
         .y(y)
     );
 
-    
 
-    // Bo dem thoi gian bao ve Watchdog
+
+    // Watchdog Safety Timer Guard
     initial begin
         #100000;
-        $display("[HARNESS WATCHDOG TIMEOUT] Simulation exceeded safety limit (100 us)!");
+        $display("[HARNESS WATCHDOG TIMEOUT] Simulation exceeded safety limit!");
         $finish;
     end
 
     initial begin
+        total_tests  = 0;
+        passed_tests = 0;
+        failed_tests = 0;
+
         $dumpfile("decoder_3to8.vcd");
         $dumpvars(0, tb_decoder_3to8);
 
         $display("============================================================================");
-        $display("   AUTONOMOUS HARDWARE VERIFICATION FOR MODULE: decoder_3to8");
+        $display("  AUTONOMOUS BINARY DECODER VERIFICATION: decoder_3to8");
         $display("============================================================================");
 
-        // Trang thai khoi tao
-        a = 0;
-        en = 0;
-
-        #25;
-
-        // Chay cac kich ban kiem thu voi assertions
-        // Kich ban 1
-        a = 3'd3;
+        a = 3'd0;
         en = 1'd0;
-        #20;
-        total_tests = total_tests + 1;
-        if ((^y !== 1'bx)) begin
-            passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 1: Outputs valid and deterministic");
-        end else begin
-            failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 1: Output contains undefined or floating (X/Z) bits!");
-        end
-        // Kich ban 2
-        a = 3'd6;
-        en = 1'd0;
-        #20;
-        total_tests = total_tests + 1;
-        if ((^y !== 1'bx)) begin
-            passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 2: Outputs valid and deterministic");
-        end else begin
-            failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 2: Output contains undefined or floating (X/Z) bits!");
-        end
-        // Kich ban 3
+        #22;
+        en = 1'b0;
         a = 3'd1;
-        en = 1'd0;
-        #20;
+        #10;
         total_tests = total_tests + 1;
-        if ((^y !== 1'bx)) begin
+        if (y === 8'd0) begin
             passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 3: Outputs valid and deterministic");
+            $display("  [PASS] Decoder disabled (en=0) => out=0");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 3: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Decoder active when disabled");
         end
-        // Kich ban 4
+        en = 1'b1;
+        a = 3'd0;
+        #10;
+        total_tests = total_tests + 1;
+        if (y === 8'd1) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Decoder in=0 => one-hot bit 0");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Decoder in=0 mismatch");
+        end
+        a = 3'd1;
+        #10;
+        total_tests = total_tests + 1;
+        if (y === 8'd2) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Decoder in=1 => one-hot bit 1");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Decoder in=1 mismatch");
+        end
+        a = 3'd2;
+        #10;
+        total_tests = total_tests + 1;
+        if (y === 8'd4) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Decoder in=2 => one-hot bit 2");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Decoder in=2 mismatch");
+        end
+        a = 3'd3;
+        #10;
+        total_tests = total_tests + 1;
+        if (y === 8'd8) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Decoder in=3 => one-hot bit 3");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Decoder in=3 mismatch");
+        end
         a = 3'd4;
-        en = 1'd0;
-        #20;
+        #10;
         total_tests = total_tests + 1;
-        if ((^y !== 1'bx)) begin
+        if (y === 8'd16) begin
             passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 4: Outputs valid and deterministic");
+            $display("  [PASS] Decoder in=4 => one-hot bit 4");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 4: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Decoder in=4 mismatch");
         end
-        #40;
+        a = 3'd5;
+        #10;
+        total_tests = total_tests + 1;
+        if (y === 8'd32) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Decoder in=5 => one-hot bit 5");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Decoder in=5 mismatch");
+        end
+        a = 3'd6;
+        #10;
+        total_tests = total_tests + 1;
+        if (y === 8'd64) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Decoder in=6 => one-hot bit 6");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Decoder in=6 mismatch");
+        end
+        a = 3'd7;
+        #10;
+        total_tests = total_tests + 1;
+        if (y === 8'd128) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Decoder in=7 => one-hot bit 7");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Decoder in=7 mismatch");
+        end
 
+        #20;
         $display("============================================================================");
         $display("       VERIFICATION SCOREBOARD (VeriPrefer Benchmark Standard)");
         $display("============================================================================");
         $display("  Total Test Scenarios : %0d", total_tests);
         $display("  Passed Assertions    : %0d", passed_tests);
         $display("  Failed Assertions    : %0d", failed_tests);
-        $display("  Functional Accuracy  : %0.1f PERCENT", (total_tests > 0 ? (passed_tests * 100.0) / total_tests : 100.0));
         $display("============================================================================");
-        if (failed_tests == 0 && passed_tests == total_tests) begin
+        if (failed_tests == 0 && passed_tests == total_tests && total_tests > 0) begin
             $display("  [SUCCESS] TEST VERIFICATION FOR MODULE 'decoder_3to8' PASSED 100 PERCENT!");
         end else begin
-            $display("  [ERROR] TEST VERIFICATION FOR MODULE 'decoder_3to8' FAILED WITH %0d ERRORS!", failed_tests);
+            $display("  [FAIL] TEST VERIFICATION FOR MODULE 'decoder_3to8' FAILED WITH %0d ERRORS!", failed_tests);
         end
         $display("============================================================================");
         $finish;

@@ -63,53 +63,53 @@ module tb_canh_bao_an_ninh_bao_chay_nha_thong_minh;
         motion_pir = 1'd1;
         smoke_gas = 1'd0;
         arm_mode = 1'd1;
-        #20;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^siren !== 1'bx) && (^sprinkler !== 1'bx) && (^status_code !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 1: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 1: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 1: Output contains undefined or floating (X/Z) bits!");
         end
         // Kich ban 2
         motion_pir = 1'd0;
         smoke_gas = 1'd0;
         arm_mode = 1'd0;
-        #20;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^siren !== 1'bx) && (^sprinkler !== 1'bx) && (^status_code !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 2: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 2: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 2: Output contains undefined or floating (X/Z) bits!");
         end
         // Kich ban 3
         motion_pir = 1'd1;
         smoke_gas = 1'd0;
         arm_mode = 1'd1;
-        #20;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^siren !== 1'bx) && (^sprinkler !== 1'bx) && (^status_code !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 3: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 3: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 3: Output contains undefined or floating (X/Z) bits!");
         end
         // Kich ban 4
         motion_pir = 1'd0;
         smoke_gas = 1'd0;
         arm_mode = 1'd0;
-        #20;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^siren !== 1'bx) && (^sprinkler !== 1'bx) && (^status_code !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 4: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 4: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 4: Output contains undefined or floating (X/Z) bits!");
         end
         #40;
 
@@ -124,7 +124,7 @@ module tb_canh_bao_an_ninh_bao_chay_nha_thong_minh;
         if (failed_tests == 0 && passed_tests == total_tests) begin
             $display("  [SUCCESS] TEST VERIFICATION FOR MODULE 'canh_bao_an_ninh_bao_chay_nha_thong_minh' PASSED 100 PERCENT!");
         end else begin
-            $display("  [ERROR] TEST VERIFICATION FOR MODULE 'canh_bao_an_ninh_bao_chay_nha_thong_minh' FAILED WITH %0d ERRORS!", failed_tests);
+            $display("  [FAIL] TEST VERIFICATION FOR MODULE 'canh_bao_an_ninh_bao_chay_nha_thong_minh' FAILED WITH %0d ERRORS!", failed_tests);
         end
         $display("============================================================================");
         $finish;

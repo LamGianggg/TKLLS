@@ -1,7 +1,7 @@
 //==============================================================================
 // Testbench: tb_digital_lock_fsm
-// Mo ta: Testbench tu kiem tra cho thiet ke digital_lock_fsm
-// Tieu chuan kiem dinh: VeriPrefer (arXiv:2504.15804)
+// Description: Autonomous Self-Checking Testbench for digital_lock_fsm
+// Standard: IEEE 1364-2001 (ModelSim / VeriPrefer Verification Harness)
 //==============================================================================
 `timescale 1ns / 1ps
 
@@ -16,9 +16,9 @@ module tb_digital_lock_fsm;
     wire [1:0]    attempts_left;
     wire [2:0]    state_out;
 
-    integer total_tests = 0;
-    integer passed_tests = 0;
-    integer failed_tests = 0;
+    integer total_tests;
+    integer passed_tests;
+    integer failed_tests;
 
     digital_lock_fsm dut (
         .clk(clk),
@@ -33,93 +33,95 @@ module tb_digital_lock_fsm;
 
     always #10 clk = ~clk;
 
-    // Bo dem thoi gian bao ve Watchdog
+    // Watchdog Safety Timer Guard
     initial begin
         #100000;
-        $display("[HARNESS WATCHDOG TIMEOUT] Simulation exceeded safety limit (100 us)!");
+        $display("[HARNESS WATCHDOG TIMEOUT] Simulation exceeded safety limit!");
         $finish;
     end
 
+    task press_key;
+        input [3:0] k;
+        begin
+            @(posedge clk);
+            key_code   <= k;
+            enter_btn <= 1'b1;
+            @(posedge clk);
+            enter_btn <= 1'b0;
+            #1;
+        end
+    endtask
+
     initial begin
+        total_tests  = 0;
+        passed_tests = 0;
+        failed_tests = 0;
+
         $dumpfile("digital_lock_fsm.vcd");
         $dumpvars(0, tb_digital_lock_fsm);
 
         $display("============================================================================");
-        $display("   AUTONOMOUS HARDWARE VERIFICATION FOR MODULE: digital_lock_fsm");
+        $display("  AUTONOMOUS SECURITY LOCK VERIFICATION: digital_lock_fsm");
         $display("============================================================================");
 
-        // Trang thai khoi tao
         clk = 0;
-        rst = 1'b1; // Kich hoat reset muc cao
+        rst = 1;
         key_code = 0;
         enter_btn = 0;
-
         #25;
-        rst = 1'b0; // Huy reset muc cao
+        rst = 0;
+        press_key(4'd1);
+        press_key(4'd2);
+        press_key(4'd3);
+        total_tests = total_tests + 1;
+        if (unlocked === 1'b1 && alarm === 1'b0) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Correct password unlocked (unlocked=1, alarm=0)");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Correct password failed to unlock");
+        end
+        rst = 1; #20; rst = 0; #20;
+        press_key(4'd9);
+        total_tests = total_tests + 1;
+        if (alarm === 1'b0 && attempts_left === 2'd2) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Wrong attempt 1: alarm=0, attempts_left=2");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Wrong attempt 1 mismatch");
+        end
+        press_key(4'd9);
+        total_tests = total_tests + 1;
+        if (alarm === 1'b0 && attempts_left === 2'd1) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Wrong attempt 2: alarm=0, attempts_left=1");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Wrong attempt 2 mismatch");
+        end
+        press_key(4'd9);
+        total_tests = total_tests + 1;
+        if (alarm === 1'b1 && attempts_left === 2'd0) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Wrong attempt 3: alarm=1, attempts_left=0");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Wrong attempt 3 mismatch");
+        end
 
-        // Chay cac kich ban kiem thu voi assertions
-        // Kich ban 1
-        key_code = 4'd3;
-        enter_btn = 1'd0;
         #20;
-        total_tests = total_tests + 1;
-        if ((^unlocked !== 1'bx) && (^alarm !== 1'bx) && (^attempts_left !== 1'bx) && (^state_out !== 1'bx)) begin
-            passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 1: Outputs valid and deterministic");
-        end else begin
-            failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 1: Output contains undefined or floating (X/Z) bits!");
-        end
-        // Kich ban 2
-        key_code = 4'd6;
-        enter_btn = 1'd0;
-        #20;
-        total_tests = total_tests + 1;
-        if ((^unlocked !== 1'bx) && (^alarm !== 1'bx) && (^attempts_left !== 1'bx) && (^state_out !== 1'bx)) begin
-            passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 2: Outputs valid and deterministic");
-        end else begin
-            failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 2: Output contains undefined or floating (X/Z) bits!");
-        end
-        // Kich ban 3
-        key_code = 4'd9;
-        enter_btn = 1'd0;
-        #20;
-        total_tests = total_tests + 1;
-        if ((^unlocked !== 1'bx) && (^alarm !== 1'bx) && (^attempts_left !== 1'bx) && (^state_out !== 1'bx)) begin
-            passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 3: Outputs valid and deterministic");
-        end else begin
-            failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 3: Output contains undefined or floating (X/Z) bits!");
-        end
-        // Kich ban 4
-        key_code = 4'd12;
-        enter_btn = 1'd0;
-        #20;
-        total_tests = total_tests + 1;
-        if ((^unlocked !== 1'bx) && (^alarm !== 1'bx) && (^attempts_left !== 1'bx) && (^state_out !== 1'bx)) begin
-            passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 4: Outputs valid and deterministic");
-        end else begin
-            failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 4: Output contains undefined or floating (X/Z) bits!");
-        end
-        #40;
-
         $display("============================================================================");
         $display("       VERIFICATION SCOREBOARD (VeriPrefer Benchmark Standard)");
         $display("============================================================================");
         $display("  Total Test Scenarios : %0d", total_tests);
         $display("  Passed Assertions    : %0d", passed_tests);
         $display("  Failed Assertions    : %0d", failed_tests);
-        $display("  Functional Accuracy  : %0.1f PERCENT", (total_tests > 0 ? (passed_tests * 100.0) / total_tests : 100.0));
         $display("============================================================================");
-        if (failed_tests == 0 && passed_tests == total_tests) begin
+        if (failed_tests == 0 && passed_tests == total_tests && total_tests > 0) begin
             $display("  [SUCCESS] TEST VERIFICATION FOR MODULE 'digital_lock_fsm' PASSED 100 PERCENT!");
         end else begin
-            $display("  [ERROR] TEST VERIFICATION FOR MODULE 'digital_lock_fsm' FAILED WITH %0d ERRORS!", failed_tests);
+            $display("  [FAIL] TEST VERIFICATION FOR MODULE 'digital_lock_fsm' FAILED WITH %0d ERRORS!", failed_tests);
         end
         $display("============================================================================");
         $finish;

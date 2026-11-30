@@ -53,47 +53,47 @@ module tb_button_debouncer;
         // Chay cac kich ban kiem thu voi assertions
         // Kich ban 1
         btn_in = 1'd1;
-        #20;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^btn_clean !== 1'bx) && (^btn_pressed_pulse !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 1: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 1: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 1: Output contains undefined or floating (X/Z) bits!");
         end
         // Kich ban 2
         btn_in = 1'd0;
-        #20;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^btn_clean !== 1'bx) && (^btn_pressed_pulse !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 2: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 2: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 2: Output contains undefined or floating (X/Z) bits!");
         end
         // Kich ban 3
         btn_in = 1'd1;
-        #20;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^btn_clean !== 1'bx) && (^btn_pressed_pulse !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 3: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 3: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 3: Output contains undefined or floating (X/Z) bits!");
         end
         // Kich ban 4
         btn_in = 1'd0;
-        #20;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^btn_clean !== 1'bx) && (^btn_pressed_pulse !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 4: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 4: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 4: Output contains undefined or floating (X/Z) bits!");
         end
         #40;
 
@@ -108,7 +108,7 @@ module tb_button_debouncer;
         if (failed_tests == 0 && passed_tests == total_tests) begin
             $display("  [SUCCESS] TEST VERIFICATION FOR MODULE 'button_debouncer' PASSED 100 PERCENT!");
         end else begin
-            $display("  [ERROR] TEST VERIFICATION FOR MODULE 'button_debouncer' FAILED WITH %0d ERRORS!", failed_tests);
+            $display("  [FAIL] TEST VERIFICATION FOR MODULE 'button_debouncer' FAILED WITH %0d ERRORS!", failed_tests);
         end
         $display("============================================================================");
         $finish;

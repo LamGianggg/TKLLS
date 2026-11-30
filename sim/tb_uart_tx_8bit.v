@@ -9,8 +9,8 @@ module tb_uart_tx_8bit;
 
     reg           clk;
     reg           rst;
-    reg  [7:0]    tx_data;
     reg           tx_start;
+    reg  [7:0]    tx_data;
     wire          tx_serial;
     wire          tx_busy;
 
@@ -21,8 +21,8 @@ module tb_uart_tx_8bit;
     uart_tx_8bit dut (
         .clk(clk),
         .rst(rst),
-        .tx_data(tx_data),
         .tx_start(tx_start),
+        .tx_data(tx_data),
         .tx_serial(tx_serial),
         .tx_busy(tx_busy)
     );
@@ -47,60 +47,60 @@ module tb_uart_tx_8bit;
         // Trang thai khoi tao
         clk = 0;
         rst = 1'b1; // Kich hoat reset muc cao
-        tx_data = 0;
         tx_start = 0;
+        tx_data = 0;
 
         #25;
         rst = 1'b0; // Huy reset muc cao
 
         // Chay cac kich ban kiem thu voi assertions
         // Kich ban 1
-        tx_data = 8'd3;
-        tx_start = 1'd0;
-        #20;
+        tx_start = 1'd1;
+        tx_data = 8'd6;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^tx_serial !== 1'bx) && (^tx_busy !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 1: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 1: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 1: Output contains undefined or floating (X/Z) bits!");
         end
         // Kich ban 2
-        tx_data = 8'd6;
         tx_start = 1'd0;
-        #20;
+        tx_data = 8'd12;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^tx_serial !== 1'bx) && (^tx_busy !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 2: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 2: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 2: Output contains undefined or floating (X/Z) bits!");
         end
         // Kich ban 3
-        tx_data = 8'd9;
-        tx_start = 1'd0;
-        #20;
+        tx_start = 1'd1;
+        tx_data = 8'd18;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^tx_serial !== 1'bx) && (^tx_busy !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 3: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 3: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 3: Output contains undefined or floating (X/Z) bits!");
         end
         // Kich ban 4
-        tx_data = 8'd12;
         tx_start = 1'd0;
-        #20;
+        tx_data = 8'd24;
+        @(posedge clk); #1;
         total_tests = total_tests + 1;
         if ((^tx_serial !== 1'bx) && (^tx_busy !== 1'bx)) begin
             passed_tests = passed_tests + 1;
             $display("  [PASS] Scenario 4: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [ERROR] Scenario 4: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 4: Output contains undefined or floating (X/Z) bits!");
         end
         #40;
 
@@ -115,7 +115,7 @@ module tb_uart_tx_8bit;
         if (failed_tests == 0 && passed_tests == total_tests) begin
             $display("  [SUCCESS] TEST VERIFICATION FOR MODULE 'uart_tx_8bit' PASSED 100 PERCENT!");
         end else begin
-            $display("  [ERROR] TEST VERIFICATION FOR MODULE 'uart_tx_8bit' FAILED WITH %0d ERRORS!", failed_tests);
+            $display("  [FAIL] TEST VERIFICATION FOR MODULE 'uart_tx_8bit' FAILED WITH %0d ERRORS!", failed_tests);
         end
         $display("============================================================================");
         $finish;
