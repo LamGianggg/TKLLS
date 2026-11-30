@@ -1,0 +1,40 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Spec2RTL: Chạy Menu AI 3B (--use-distilled)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/agent/run_spec2rtl.py",
+      "args": ["--use-distilled"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    },
+    {
+      "name": "Spec2RTL: Chạy hết 6 bài (--all --use-distilled)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/agent/run_spec2rtl.py",
+      "args": ["--all", "--use-distilled"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    },
+    {
+      "name": "Spec2RTL: Test nhanh AI 3B (run_inference.py)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/models/run_inference.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  ]
+}
