@@ -174,7 +174,19 @@ def generate_verilog(spec_text, model_dir="models/qwen2.5_3b_verilog_dpo", devic
             print(f"[!] Không tìm thấy thư mục LoRA Adapter '{model_dir}'.")
             return _fallback_rtl_generator(spec_text)
 
+    # Tự động nhận diện mô hình nền từ adapter_config.json (hỗ trợ 0.5B / 1.5B / 3B / 7B / 14B)
     base_model_name = "Qwen/Qwen2.5-Coder-3B-Instruct"
+    adapter_cfg_path = os.path.join(model_dir, "adapter_config.json")
+    if os.path.exists(adapter_cfg_path):
+        try:
+            import json as _json
+            cfg_base = _json.load(open(adapter_cfg_path, encoding="utf-8")).get("base_model_name_or_path", "")
+            for size_tag in ("14B", "7B", "3B", "1.5B", "0.5B"):
+                if size_tag.lower() in cfg_base.lower():
+                    base_model_name = f"Qwen/Qwen2.5-Coder-{size_tag}-Instruct"
+                    break
+        except Exception:
+            pass
     print(f"[*] Đang nạp Tokenizer & Mô hình nền: {base_model_name}...")
 
     try:
