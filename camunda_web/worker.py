@@ -19,6 +19,7 @@ for p in (PROJECT_ROOT, AGENT_DIR, CAMUNDA_WEB_DIR):
 from eda_env import setup_eda_path
 from diagram_gen import generate_logic_svg, generate_mermaid_block, generate_mermaid_fsm
 from job_store import update_job
+from vcd_parser import find_vcd_path, parse_vcd
 
 from spec_analyzer import SpecAnalyzer
 from rtl_generator import RTLGenerator, RTLPortEnforcer
@@ -246,25 +247,31 @@ def _sync_reflection_repair(
     return {"retry_count": new_retry}
 
 
-def _sync_generate_diagrams(job_id: str, rtl_path: str, module_name: str, passed: bool) -> Dict[str, Any]:
+def _sync_generate_diagrams(
+    job_id: str, rtl_path: str, module_name: str, passed: bool, tb_path: str = ""
+) -> Dict[str, Any]:
     setup_eda_path()
     update_job(
         job_id,
         current_step="Task_GenerateDiagrams",
-        step_label="Generating Logic SVG, Mermaid Block/FSM & Quartus BDF...",
+        step_label="Generating Logic SVG, Mermaid Block/FSM, Waveform & Quartus BDF...",
     )
     verilog_code = _read_text(rtl_path)
     logic_svg, svg_err = generate_logic_svg(rtl_path, top_module=module_name)
     mermaid_block = generate_mermaid_block(verilog_code, module_name)
     mermaid_fsm = generate_mermaid_fsm(verilog_code)
 
+    sim_dir = os.path.join(PROJECT_ROOT, "sim")
+    vcd_path = find_vcd_path(sim_dir, module_name, tb_path=tb_path or None)
+    waveform_data = parse_vcd(vcd_path) if vcd_path else {"timescale": "1ns", "end_time": 0, "signals": []}
+
     bdf_path = ""
     try:
         quartus_dir = get_circuit_quartus_dir(PROJECT_ROOT, module_name)
         project_name = "".join(w.capitalize() for w in module_name.split("_")) or module_name
-        vcd_path = os.path.join(PROJECT_ROOT, "sim", f"{module_name}.vcd")
+        vcd_out = os.path.join(sim_dir, f"{module_name}.vcd")
         _, _, bdf_path, _ = setup_quartus_and_bdf(
-            quartus_dir, project_name, module_name, rtl_path, [rtl_path], DuongDanVcd=vcd_path
+            quartus_dir, project_name, module_name, rtl_path, [rtl_path], DuongDanVcd=vcd_out
         )
     except Exception:
         bdf_path = ""
@@ -279,6 +286,8 @@ def _sync_generate_diagrams(job_id: str, rtl_path: str, module_name: str, passed
         logic_svg_error=svg_err,
         mermaid_block=mermaid_block,
         mermaid_fsm=mermaid_fsm,
+        waveform_data=waveform_data,
+        vcd_path=vcd_path,
         bdf_path=bdf_path or "",
         verilog_code=verilog_code,
     )
@@ -321,9 +330,9 @@ def build_worker(grpc_address: str = "localhost:26500") -> ZeebeWorker:
 
     @worker.task(task_type="diagram-generator")
     async def handle_diagram_generator(
-        job_id: str, rtl_path: str, module_name: str, passed: bool = False
+        job_id: str, rtl_path: str, module_name: str, passed: bool = False, tb_path: str = ""
     ) -> Dict[str, Any]:
-        return await asyncio.to_thread(_sync_generate_diagrams, job_id, rtl_path, module_name, passed)
+        return await asyncio.to_thread(_sync_generate_diagrams, job_id, rtl_path, module_name, passed, tb_path)
 
     return worker
 

@@ -183,5 +183,10 @@ async def download_artifact(job_id: str, kind: str):
         if not bdf_path or not os.path.exists(bdf_path):
             raise HTTPException(status_code=404, detail="BDF file not available.")
         return FileResponse(bdf_path, filename=os.path.basename(bdf_path))
+    if kind == "vcd":
+        vcd_path = job.get("vcd_path", "")
+        if not vcd_path or not os.path.exists(vcd_path):
+            raise HTTPException(status_code=404, detail="VCD file not available.")
+        return FileResponse(vcd_path, filename=os.path.basename(vcd_path))
 
     raise HTTPException(status_code=400, detail="Invalid artifact kind.")

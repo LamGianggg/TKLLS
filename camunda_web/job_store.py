@@ -43,6 +43,8 @@ def create_job(job_id: str, prompt: str, use_distilled: bool = False) -> Dict[st
         "mermaid_block": "",
         "mermaid_fsm": "",
         "bdf_path": "",
+        "vcd_path": "",
+        "waveform_data": None,
         "rtl_path": "",
         "tb_path": "",
         "created_at": time.time(),

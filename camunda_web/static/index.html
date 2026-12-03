@@ -96,6 +96,7 @@
             <button onclick="switchDiagramTab('svg')" id="dtab_svg" class="px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium">Sơ đồ Logic (SVG)</button>
             <button onclick="switchDiagramTab('block')" id="dtab_block" class="px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700">Sơ đồ Khối</button>
             <button onclick="switchDiagramTab('fsm')" id="dtab_fsm" class="px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700">Sơ đồ FSM</button>
+            <button onclick="switchDiagramTab('wave')" id="dtab_wave" class="px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700">Waveform</button>
           </div>
           <div class="flex items-center gap-1 text-xs">
             <button onclick="zoomSvg(1.2)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700">+</button>
@@ -109,6 +110,7 @@
           </div>
           <div id="diagram_block" class="hidden w-full min-h-full"></div>
           <div id="diagram_fsm" class="hidden w-full min-h-full"></div>
+          <div id="diagram_wave" class="hidden w-full min-h-full bg-slate-950 text-slate-100 rounded-lg p-3 overflow-auto"></div>
         </div>
       </div>
 
@@ -126,6 +128,7 @@
             <a id="dlVerilog" href="#" class="hidden px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white">.v</a>
             <a id="dlSvg" href="#" class="hidden px-2.5 py-1 rounded bg-indigo-700 hover:bg-indigo-600 text-white">.svg</a>
             <a id="dlBdf" href="#" class="hidden px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-600 text-white">.bdf</a>
+            <a id="dlVcd" href="#" class="hidden px-2.5 py-1 rounded bg-cyan-700 hover:bg-cyan-600 text-white">.vcd</a>
           </div>
         </div>
         <div class="flex-1 overflow-auto bg-[#0d1117] p-3 text-xs">
@@ -150,6 +153,9 @@
     let currentJobId = null;
     let pollTimer = null;
     let svgScale = 1.0;
+    let waveZoom = 1.0;
+    let lastWaveformData = null;
+    let activeDiagramTab = "svg";
     let activeCodeTab = "rtl";
 
     function setPreset(key) {
@@ -178,13 +184,17 @@
     }
 
     function switchDiagramTab(tab) {
-      ["svg", "block", "fsm"].forEach(t => {
+      activeDiagramTab = tab;
+      ["svg", "block", "fsm", "wave"].forEach(t => {
         document.getElementById(`diagram_${t}`).classList.toggle("hidden", t !== tab);
         const btn = document.getElementById(`dtab_${t}`);
         btn.className = t === tab
           ? "px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium"
           : "px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700";
       });
+      const vp = document.getElementById("diagramViewport");
+      vp.classList.toggle("bg-slate-950", tab === "wave");
+      vp.classList.toggle("bg-white", tab !== "wave");
     }
 
     function switchCodeTab(tab) {
@@ -212,13 +222,150 @@
     }
 
     function zoomSvg(factor) {
+      if (activeDiagramTab === "wave") {
+        waveZoom = Math.max(0.5, Math.min(8.0, waveZoom * factor));
+        if (lastWaveformData) renderWaveform(lastWaveformData);
+        return;
+      }
       svgScale = Math.max(0.3, Math.min(3.0, svgScale * factor));
       fitSvgToContainer();
     }
 
     function resetZoom() {
+      if (activeDiagramTab === "wave") {
+        waveZoom = 1.0;
+        if (lastWaveformData) renderWaveform(lastWaveformData);
+        return;
+      }
       svgScale = 1.0;
       fitSvgToContainer();
+    }
+
+    function binToHex(binStr) {
+      if (!binStr || /[xz]/i.test(binStr)) return binStr;
+      try {
+        return "0x" + parseInt(binStr, 2).toString(16).toUpperCase();
+      } catch {
+        return binStr;
+      }
+    }
+
+    function valueAtTime(transitions, t) {
+      let val = transitions.length ? transitions[0][1] : "x";
+      for (const [ts, v] of transitions) {
+        if (ts <= t) val = v;
+        else break;
+      }
+      return val;
+    }
+
+    function renderWaveform(wf) {
+      const container = document.getElementById("diagram_wave");
+      if (!wf || !wf.signals || wf.signals.length === 0) {
+        container.innerHTML = `<div class="text-slate-400 text-sm p-4">Chưa có dữ liệu Waveform (.vcd).</div>`;
+        return;
+      }
+      const signals = wf.signals;
+      const endTime = Math.max(wf.end_time || 10, 1);
+      const labelW = 150;
+      const valW = 68;
+      const rowH = 34;
+      const topH = 28;
+      const plotW = Math.max(520, Math.round(620 * waveZoom));
+      const totalW = labelW + valW + plotW + 20;
+      const totalH = topH + signals.length * rowH + 12;
+
+      let svg = `<svg width="${totalW}" height="${totalH}" class="font-mono text-[11px] select-none" id="waveSvg">`;
+      svg += `<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="#020617" />`;
+
+      // Time ruler
+      const ticks = 8;
+      for (let i = 0; i <= ticks; i++) {
+        const t = Math.round((endTime * i) / ticks);
+        const x = labelW + valW + (plotW * i) / ticks;
+        svg += `<line x1="${x}" y1="${topH - 6}" x2="${x}" y2="${totalH}" stroke="#1e293b" stroke-width="1" />`;
+        svg += `<text x="${x}" y="${topH - 10}" fill="#94a3b8" text-anchor="middle">${t}</text>`;
+      }
+
+      signals.forEach((sig, idx) => {
+        const yTop = topH + idx * rowH;
+        const yMid = yTop + rowH / 2;
+        const yHigh = yTop + 6;
+        const yLow = yTop + rowH - 6;
+
+        // Row background & separator
+        svg += `<rect x="0" y="${yTop}" width="${totalW}" height="${rowH}" fill="${idx % 2 === 0 ? '#0f172a' : '#020617'}" />`;
+        svg += `<line x1="0" y1="${yTop + rowH}" x2="${totalW}" y2="${yTop + rowH}" stroke="#1e293b" stroke-width="0.5" />`;
+
+        // Signal label
+        svg += `<text x="8" y="${yMid + 4}" fill="#e2e8f0">${sig.name}</text>`;
+        svg += `<text id="wval_${idx}" x="${labelW + valW - 8}" y="${yMid + 4}" fill="#38bdf8" text-anchor="end">-</text>`;
+
+        const trans = sig.transitions;
+        if (sig.width === 1) {
+          let d = "";
+          let prevY = yLow;
+          trans.forEach(([t, v], k) => {
+            const x = labelW + valW + (t / endTime) * plotW;
+            const y = v === "1" ? yHigh : (v === "0" ? yLow : yMid);
+            if (k === 0) {
+              d += `M ${x} ${y}`;
+            } else {
+              d += ` L ${x} ${prevY} L ${x} ${y}`;
+            }
+            prevY = y;
+          });
+          d += ` L ${labelW + valW + plotW} ${prevY}`;
+          svg += `<path d="${d}" fill="none" stroke="#22c55e" stroke-width="1.6" />`;
+        } else {
+          for (let k = 0; k < trans.length; k++) {
+            const t0 = trans[k][0];
+            const val = trans[k][1];
+            const t1 = k + 1 < trans.length ? trans[k + 1][0] : endTime;
+            const x0 = labelW + valW + (t0 / endTime) * plotW;
+            const x1 = labelW + valW + (t1 / endTime) * plotW;
+            const w = x1 - x0;
+            if (w < 1) continue;
+            const slant = Math.min(4, w / 3);
+            const pts = `${x0},${yMid} ${x0 + slant},${yHigh} ${x1 - slant},${yHigh} ${x1},${yMid} ${x1 - slant},${yLow} ${x0 + slant},${yLow}`;
+            const color = /[xz]/i.test(val) ? "#ef4444" : "#38bdf8";
+            svg += `<polygon points="${pts}" fill="rgba(56,189,248,0.08)" stroke="${color}" stroke-width="1.2" />`;
+            if (w > 26) {
+              svg += `<text x="${(x0 + x1) / 2}" y="${yMid + 4}" fill="#e0f2fe" text-anchor="middle">${binToHex(val)}</text>`;
+            }
+          }
+        }
+      });
+
+      svg += `<line id="waveCursor" x1="-10" y1="${topH}" x2="-10" y2="${totalH}" stroke="#f59e0b" stroke-width="1" stroke-dasharray="3,3" />`;
+      svg += `</svg>`;
+
+      container.innerHTML = `
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <span>Timescale: <strong class="text-slate-200">${wf.timescale}</strong> | End: <strong class="text-slate-200">${endTime}</strong> | Signals: <strong class="text-slate-200">${signals.length}</strong></span>
+          <span id="waveCursorTime" class="text-amber-300 font-mono">Hover để xem giá trị tại thời điểm t</span>
+        </div>
+        <div class="overflow-auto">${svg}</div>
+      `;
+
+      const waveSvg = document.getElementById("waveSvg");
+      const cursorLine = document.getElementById("waveCursor");
+      const cursorLabel = document.getElementById("waveCursorTime");
+      waveSvg.addEventListener("mousemove", (e) => {
+        const rect = waveSvg.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const plotStart = labelW + valW;
+        if (mx < plotStart || mx > plotStart + plotW) return;
+        const t = Math.round(((mx - plotStart) / plotW) * endTime);
+        cursorLine.setAttribute("x1", mx);
+        cursorLine.setAttribute("x2", mx);
+        cursorLabel.textContent = `t = ${t} (${wf.timescale})`;
+        signals.forEach((sig, idx) => {
+          const val = valueAtTime(sig.transitions, t);
+          const el = document.getElementById(`wval_${idx}`);
+          if (el) el.textContent = sig.width === 1 ? val : binToHex(val);
+        });
+      });
     }
 
     function copyCode() {
@@ -358,6 +505,8 @@
 
           await renderMermaid("diagram_block", job.mermaid_block, "Chưa có sơ đồ khối.");
           await renderMermaid("diagram_fsm", job.mermaid_fsm, "Mạch này không sử dụng cấu trúc FSM (case state).");
+          lastWaveformData = job.waveform_data || null;
+          renderWaveform(lastWaveformData);
 
           const dlV = document.getElementById("dlVerilog");
           dlV.href = `/api/download/${currentJobId}/verilog`;
@@ -367,6 +516,11 @@
             const dlBdf = document.getElementById("dlBdf");
             dlBdf.href = `/api/download/${currentJobId}/bdf`;
             dlBdf.classList.remove("hidden");
+          }
+          if (job.vcd_path) {
+            const dlVcd = document.getElementById("dlVcd");
+            dlVcd.href = `/api/download/${currentJobId}/vcd`;
+            dlVcd.classList.remove("hidden");
           }
         }
       } catch (e) {
