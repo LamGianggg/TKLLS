@@ -1,0 +1,3633 @@
+{
+  "summary": {
+    "model": "Qwen2.5-Coder-14B-Instruct (SFT + DPO)",
+    "total_tasks": 26,
+    "rtl_tasks": 24,
+    "guard_tasks": 2,
+    "valid_verilog_extraction": 24,
+    "pass_at_1": 16,
+    "pass_at_1_pct": 66.7,
+    "final_pass": 17,
+    "final_pass_pct": 70.8,
+    "guard_rejected": 2,
+    "guard_rejected_pct": 100.0,
+    "overall_pipeline_success": 19,
+    "overall_pipeline_success_pct": 73.1,
+    "lint_stats": {
+      "initial_clean": 24,
+      "post_enforce_sanitize_clean": 23,
+      "final_clean": 23,
+      "final_zero_latch": 24,
+      "final_zero_dangling": 23,
+      "final_zero_race": 24
+    },
+    "testbench_stats": {
+      "total_tb_lines": 3608,
+      "avg_tb_lines": 150.3,
+      "total_scenarios": 168,
+      "total_passed_assertions": 136,
+      "total_failed_assertions": 17,
+      "avg_boundary_coverage_pct": 95.8,
+      "full_5_region_tb_count": 22,
+      "watchdog_tb_count": 24,
+      "scoreboard_tb_count": 24
+    },
+    "quartus_stats": {
+      "synthesized_count": 17,
+      "quartus_cli_verified_count": 15,
+      "total_LEs": 312,
+      "total_FFs": 97,
+      "avg_LEs": 18.4,
+      "avg_FFs": 5.7
+    },
+    "total_eval_time_s": 21.74,
+    "per_category": {
+      "Basic Digital": {
+        "total": 4,
+        "rtl_tasks": 4,
+        "guard_tasks": 0,
+        "pass_at_1": 4,
+        "final_pass": 4,
+        "guard_rejected": 0,
+        "total_scenarios": 29,
+        "passed_assertions": 29,
+        "failed_assertions": 0,
+        "avg_boundary_pct": 100.0
+      },
+      "Combinational & ALU": {
+        "total": 4,
+        "rtl_tasks": 4,
+        "guard_tasks": 0,
+        "pass_at_1": 1,
+        "final_pass": 2,
+        "guard_rejected": 0,
+        "total_scenarios": 28,
+        "passed_assertions": 15,
+        "failed_assertions": 5,
+        "avg_boundary_pct": 100.0
+      },
+      "Sequential & FSM": {
+        "total": 4,
+        "rtl_tasks": 4,
+        "guard_tasks": 0,
+        "pass_at_1": 3,
+        "final_pass": 3,
+        "guard_rejected": 0,
+        "total_scenarios": 24,
+        "passed_assertions": 21,
+        "failed_assertions": 3,
+        "avg_boundary_pct": 85.0
+      },
+      "Memory": {
+        "total": 2,
+        "rtl_tasks": 2,
+        "guard_tasks": 0,
+        "pass_at_1": 0,
+        "final_pass": 0,
+        "guard_rejected": 0,
+        "total_scenarios": 14,
+        "passed_assertions": 0,
+        "failed_assertions": 7,
+        "avg_boundary_pct": 100.0
+      },
+      "Peripheral & Comm": {
+        "total": 3,
+        "rtl_tasks": 3,
+        "guard_tasks": 0,
+        "pass_at_1": 3,
+        "final_pass": 3,
+        "guard_rejected": 0,
+        "total_scenarios": 22,
+        "passed_assertions": 22,
+        "failed_assertions": 0,
+        "avg_boundary_pct": 100.0
+      },
+      "Security & Crypto": {
+        "total": 1,
+        "rtl_tasks": 1,
+        "guard_tasks": 0,
+        "pass_at_1": 1,
+        "final_pass": 1,
+        "guard_rejected": 0,
+        "total_scenarios": 7,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "avg_boundary_pct": 100.0
+      },
+      "Clock & Error Handling": {
+        "total": 3,
+        "rtl_tasks": 3,
+        "guard_tasks": 0,
+        "pass_at_1": 2,
+        "final_pass": 2,
+        "guard_rejected": 0,
+        "total_scenarios": 18,
+        "passed_assertions": 17,
+        "failed_assertions": 1,
+        "avg_boundary_pct": 100.0
+      },
+      "Benchmark (VerilogEval)": {
+        "total": 1,
+        "rtl_tasks": 1,
+        "guard_tasks": 0,
+        "pass_at_1": 1,
+        "final_pass": 1,
+        "guard_rejected": 0,
+        "total_scenarios": 17,
+        "passed_assertions": 17,
+        "failed_assertions": 0,
+        "avg_boundary_pct": 100.0
+      },
+      "Benchmark (RTLLM)": {
+        "total": 1,
+        "rtl_tasks": 1,
+        "guard_tasks": 0,
+        "pass_at_1": 1,
+        "final_pass": 1,
+        "guard_rejected": 0,
+        "total_scenarios": 7,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "avg_boundary_pct": 100.0
+      },
+      "Benchmark (VeriPrefer)": {
+        "total": 1,
+        "rtl_tasks": 1,
+        "guard_tasks": 0,
+        "pass_at_1": 0,
+        "final_pass": 0,
+        "guard_rejected": 0,
+        "total_scenarios": 2,
+        "passed_assertions": 1,
+        "failed_assertions": 1,
+        "avg_boundary_pct": 60.0
+      },
+      "Guard Test (Analog)": {
+        "total": 1,
+        "rtl_tasks": 0,
+        "guard_tasks": 1,
+        "pass_at_1": 0,
+        "final_pass": 0,
+        "guard_rejected": 1,
+        "total_scenarios": 0,
+        "passed_assertions": 0,
+        "failed_assertions": 0,
+        "avg_boundary_pct": 0.0
+      },
+      "Guard Test (30% SoC)": {
+        "total": 1,
+        "rtl_tasks": 0,
+        "guard_tasks": 1,
+        "pass_at_1": 0,
+        "final_pass": 0,
+        "guard_rejected": 1,
+        "total_scenarios": 0,
+        "passed_assertions": 0,
+        "failed_assertions": 0,
+        "avg_boundary_pct": 0.0
+      }
+    }
+  },
+  "records": [
+    {
+      "id": 1,
+      "name": "half_adder",
+      "category": "Basic Digital",
+      "gen_time_s": 44.4,
+      "spec_analysis": {
+        "module_name": "half_adder",
+        "classified_system": "ADDER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 4,
+        "ports": [
+          {
+            "name": "a",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Toán hạng thứ nhất (1-bit)"
+          },
+          {
+            "name": "b",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Toán hạng thứ hai (1-bit)"
+          },
+          {
+            "name": "sum",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Tổng (1-bit)"
+          },
+          {
+            "name": "carry",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Nhớ (1-bit)"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "half_adder",
+        "actual_module_name": "half_adder",
+        "port_enforcer_modified": false,
+        "rtl_lines": 19
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_half_adder",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_half_adder.v",
+        "lines": 152,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 2,
+        "FFs": 0,
+        "combinational_functions": 2,
+        "total_pins": 4,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 3.42
+    },
+    {
+      "id": 2,
+      "name": "ripple_carry_adder_4bit",
+      "category": "Basic Digital",
+      "gen_time_s": 61.78,
+      "spec_analysis": {
+        "module_name": "ripple_carry_adder_4bit",
+        "classified_system": "ADDER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 4,
+        "ports": [
+          {
+            "name": "b",
+            "direction": "input",
+            "width": 4,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Hai toán hạng 4-bit"
+          },
+          {
+            "name": "cin",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Nhớ vào (1-bit)"
+          },
+          {
+            "name": "sum",
+            "direction": "output",
+            "width": 4,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Tổng 4-bit"
+          },
+          {
+            "name": "cout",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Nhớ ra (1-bit)"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "ripple_carry_adder_4bit",
+        "actual_module_name": "ripple_carry_adder_4bit",
+        "port_enforcer_modified": true,
+        "rtl_lines": 41
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_ripple_carry_adder_4bit",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_ripple_carry_adder_4bit.v",
+        "lines": 153,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 6,
+        "FFs": 0,
+        "combinational_functions": 6,
+        "total_pins": 10,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 1.021
+    },
+    {
+      "id": 3,
+      "name": "decoder3to8",
+      "category": "Basic Digital",
+      "gen_time_s": 61.67,
+      "spec_analysis": {
+        "module_name": "decoder3to8",
+        "classified_system": "DECODER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 3,
+        "ports": [
+          {
+            "name": "a",
+            "direction": "input",
+            "width": 3,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Mã vào"
+          },
+          {
+            "name": "en",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cho phép"
+          },
+          {
+            "name": "y",
+            "direction": "output",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Ngõ ra one-hot"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "decoder3to8",
+        "actual_module_name": "decoder3to8",
+        "port_enforcer_modified": false,
+        "rtl_lines": 26
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_decoder3to8",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_decoder3to8.v",
+        "lines": 163,
+        "scenario_count": 9,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 9,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 8,
+        "FFs": 0,
+        "combinational_functions": 8,
+        "total_pins": 12,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 0.908
+    },
+    {
+      "id": 4,
+      "name": "priority_encoder8to3",
+      "category": "Basic Digital",
+      "gen_time_s": 77.8,
+      "spec_analysis": {
+        "module_name": "priority_encoder8to3",
+        "classified_system": "CUSTOM_LOGIC",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 3,
+        "ports": [
+          {
+            "name": "d",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Đầu vào yêu cầu"
+          },
+          {
+            "name": "y",
+            "direction": "output",
+            "width": 3,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Chỉ số bit 1 cao nhất"
+          },
+          {
+            "name": "valid",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "1 khi có ít nhất một bit bằng 1"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "priority_encoder8to3",
+        "actual_module_name": "priority_encoder8to3",
+        "port_enforcer_modified": false,
+        "rtl_lines": 49
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_priority_encoder8to3",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_priority_encoder8to3.v",
+        "lines": 131,
+        "scenario_count": 6,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 6,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 7,
+        "FFs": 0,
+        "combinational_functions": 7,
+        "total_pins": 12,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 0.908
+    },
+    {
+      "id": 5,
+      "name": "barrel_shifter_8bit",
+      "category": "Combinational & ALU",
+      "gen_time_s": 104.2,
+      "spec_analysis": {
+        "module_name": "barrel_shifter_8bit",
+        "classified_system": "SHIFT_REG",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 4,
+        "ports": [
+          {
+            "name": "din",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu vào"
+          },
+          {
+            "name": "shamt",
+            "direction": "input",
+            "width": 3,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Số bit dịch"
+          },
+          {
+            "name": "dir",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "0 = dịch trái, 1 = dịch phải"
+          },
+          {
+            "name": "dout",
+            "direction": "output",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu sau dịch"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "barrel_shifter_8bit",
+        "actual_module_name": "barrel_shifter_8bit",
+        "port_enforcer_modified": false,
+        "rtl_lines": 44
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": false,
+        "final_pass": false,
+        "retries_used": 1,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "compile",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\barrel_shifter_8bit.v(42): Register is illegal in left-hand side of continuous assignment"
+            ]
+          },
+          {
+            "attempt": 2,
+            "stage": "simulate",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "#   [FAIL] Shift amount 0 failed",
+              "#   [FAIL] Left shift/rotate by 1 mismatch",
+              "#   [FAIL] Right shift/rotate by 1 mismatch",
+              "#   [FAIL] Upper max shift mismatch",
+              "#   [FAIL] Signed MSB-edge shift/rotate mismatch",
+              "#   [FAIL] TEST VERIFICATION FOR MODULE 'barrel_shifter_8bit' FAILED WITH 5 ERRORS!"
+            ]
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [
+          "#   [FAIL] Shift amount 0 failed",
+          "#   [FAIL] Left shift/rotate by 1 mismatch",
+          "#   [FAIL] Right shift/rotate by 1 mismatch",
+          "#   [FAIL] Upper max shift mismatch",
+          "#   [FAIL] Signed MSB-edge shift/rotate mismatch",
+          "#   [FAIL] TEST VERIFICATION FOR MODULE 'barrel_shifter_8bit' FAILED WITH 5 ERRORS!"
+        ],
+        "diagnosis": {
+          "stage": "simulate",
+          "category": "Sai lệch kết quả logic / Testbench báo lỗi",
+          "error_type": "",
+          "root_cause": "Đầu ra thực tế khác với đầu ra mong đợi trong Testbench.",
+          "suggested_fix": "Kiểm tra phương trình logic hoặc xung nhịp enable."
+        }
+      },
+      "tb_metrics": {
+        "tb_name": "tb_barrel_shifter_8bit",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_barrel_shifter_8bit.v",
+        "lines": 144,
+        "scenario_count": 6,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 1,
+        "failed_assertions": 5,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": null,
+      "status": "FAIL",
+      "eval_time_s": 0.469
+    },
+    {
+      "id": 6,
+      "name": "alu_8bit",
+      "category": "Combinational & ALU",
+      "gen_time_s": 76.6,
+      "spec_analysis": {
+        "module_name": "alu_8bit",
+        "classified_system": "ALU",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 5,
+        "ports": [
+          {
+            "name": "b",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Hai toán hạng"
+          },
+          {
+            "name": "op",
+            "direction": "input",
+            "width": 3,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Mã phép toán"
+          },
+          {
+            "name": "result",
+            "direction": "output",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Kết quả"
+          },
+          {
+            "name": "zero",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "1 khi result = 0"
+          },
+          {
+            "name": "carry",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Nhớ ra của phép cộng/trừ"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "alu_8bit",
+        "actual_module_name": "alu_8bit",
+        "port_enforcer_modified": true,
+        "rtl_lines": 66
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": false,
+        "final_pass": true,
+        "retries_used": 1,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "# ** Error: (vsim-3389) C:/Users/VJU-231101xx/.gemini/antigravity/brain/384dbbb0-8352-4275-b4cd-93fdc22cc241/scratch/eval_14b_work/sim/tb_alu_8bit.v(32): Port 'clk' not found in the connected module (1st connection).",
+              "# ** Error: (vsim-3389) C:/Users/VJU-231101xx/.gemini/antigravity/brain/384dbbb0-8352-4275-b4cd-93fdc22cc241/scratch/eval_14b_work/sim/tb_alu_8bit.v(32): Port 'rst' not found in the connected module (2nd connection).",
+              "# ** Error: (vsim-3389) C:/Users/VJU-231101xx/.gemini/antigravity/brain/384dbbb0-8352-4275-b4cd-93fdc22cc241/scratch/eval_14b_work/sim/tb_alu_8bit.v(32): Port 'a' not found in the connected module (3rd connection).",
+              "# ** Error: (vsim-3389) C:/Users/VJU-231101xx/.gemini/antigravity/brain/384dbbb0-8352-4275-b4cd-93fdc22cc241/scratch/eval_14b_work/sim/tb_alu_8bit.v(32): Port 'opcode' not found in the connected module (5th connection).",
+              "# ** Error: (vsim-3389) C:/Users/VJU-231101xx/.gemini/antigravity/brain/384dbbb0-8352-4275-b4cd-93fdc22cc241/scratch/eval_14b_work/sim/tb_alu_8bit.v(32): Port 'alu_out' not found in the connected module (6th connection).",
+              "# ** Fatal: (vsim-3365) C:/Users/VJU-231101xx/.gemini/antigravity/brain/384dbbb0-8352-4275-b4cd-93fdc22cc241/scratch/eval_14b_work/sim/tb_alu_8bit.v(32): Too many port connections. Expected 5, found 8.",
+              "# Error loading design",
+              "Error loading design"
+            ]
+          },
+          {
+            "attempt": 2,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_alu_8bit",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_alu_8bit.v",
+        "lines": 155,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 44,
+        "FFs": 0,
+        "combinational_functions": 44,
+        "total_pins": 21,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS_REFLECTION",
+      "eval_time_s": 1.653
+    },
+    {
+      "id": 7,
+      "name": "booth_multiplier_8bit",
+      "category": "Combinational & ALU",
+      "gen_time_s": 75.47,
+      "spec_analysis": {
+        "module_name": "booth_multiplier_8bit",
+        "classified_system": "MULTIPLIER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 3,
+        "ports": [
+          {
+            "name": "a",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Số bị nhân"
+          },
+          {
+            "name": "b",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Số nhân"
+          },
+          {
+            "name": "p",
+            "direction": "output",
+            "width": 16,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Tích"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "booth_multiplier_8bit",
+        "actual_module_name": "booth_multiplier_8bit",
+        "port_enforcer_modified": true,
+        "rtl_lines": 39
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": false,
+        "final_pass": false,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "compile",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\booth_multiplier_8bit.v(11): near \"=\": syntax error, unexpected '=', expecting IDENTIFIER or TYPE_IDENTIFIER",
+              "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\booth_multiplier_8bit.v(12): near \"=\": syntax error, unexpected '=', expecting IDENTIFIER or TYPE_IDENTIFIER",
+              "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\booth_multiplier_8bit.v(13): near \";\": syntax error, unexpected ';', expecting IDENTIFIER or TYPE_IDENTIFIER or '='"
+            ]
+          }
+        ],
+        "final_stage": "compile",
+        "final_errors": [
+          "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\booth_multiplier_8bit.v(11): near \"=\": syntax error, unexpected '=', expecting IDENTIFIER or TYPE_IDENTIFIER",
+          "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\booth_multiplier_8bit.v(12): near \"=\": syntax error, unexpected '=', expecting IDENTIFIER or TYPE_IDENTIFIER",
+          "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\booth_multiplier_8bit.v(13): near \";\": syntax error, unexpected ';', expecting IDENTIFIER or TYPE_IDENTIFIER or '='"
+        ],
+        "diagnosis": {
+          "stage": "compile",
+          "category": "Lỗi cú pháp biên dịch",
+          "error_type": "",
+          "root_cause": "near \"=\": syntax error, unexpected '=', expecting IDENTIFIER or TYPE_IDENTIFIER",
+          "suggested_fix": "Kiểm tra khai báo module, dấu chấm phẩy, kiểu wire/reg."
+        }
+      },
+      "tb_metrics": {
+        "tb_name": "tb_booth_multiplier_8bit",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_booth_multiplier_8bit.v",
+        "lines": 162,
+        "scenario_count": 8,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 0,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": null,
+      "status": "FAIL",
+      "eval_time_s": 0.049
+    },
+    {
+      "id": 8,
+      "name": "bcd_to_7seg_anode",
+      "category": "Combinational & ALU",
+      "gen_time_s": 67.77,
+      "spec_analysis": {
+        "module_name": "bcd_to_7seg_anode",
+        "classified_system": "DECODER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 2,
+        "ports": [
+          {
+            "name": "bcd",
+            "direction": "input",
+            "width": 4,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Chữ số BCD ngõ vào (0 đến 9)"
+          },
+          {
+            "name": "seg",
+            "direction": "output",
+            "width": 7,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Mã điều khiển 7 đoạn {a,b,c,d,e,f,g} (Active-low: 0 là sáng, 1 là tắt)"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "bcd_to_7seg_anode",
+        "actual_module_name": "bcd_to_7seg_anode",
+        "port_enforcer_modified": false,
+        "rtl_lines": 28
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_bcd_to_7seg_anode",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_bcd_to_7seg_anode.v",
+        "lines": 141,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 7,
+        "FFs": 0,
+        "combinational_functions": 7,
+        "total_pins": 11,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 0.929
+    },
+    {
+      "id": 9,
+      "name": "counter_up_8bit",
+      "category": "Sequential & FSM",
+      "gen_time_s": 51.82,
+      "spec_analysis": {
+        "module_name": "counter_up_8bit",
+        "classified_system": "COUNTER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 5,
+        "ports": [
+          {
+            "name": "clk",
+            "direction": "input",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung nhịp"
+          },
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Reset đồng bộ tích cực cao"
+          },
+          {
+            "name": "en",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cho phép đếm"
+          },
+          {
+            "name": "count",
+            "direction": "output",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Giá trị đếm"
+          },
+          {
+            "name": "overflow",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Xung 1 chu kỳ khi đếm từ 255 về 0"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "counter_up_8bit",
+        "actual_module_name": "counter_up_8bit",
+        "port_enforcer_modified": false,
+        "rtl_lines": 32
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_counter_up_8bit",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_counter_up_8bit.v",
+        "lines": 145,
+        "scenario_count": 6,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 6,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 11,
+        "FFs": 9,
+        "combinational_functions": 11,
+        "total_pins": 12,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 1.194
+    },
+    {
+      "id": 10,
+      "name": "button_debouncer",
+      "category": "Sequential & FSM",
+      "gen_time_s": 76.75,
+      "spec_analysis": {
+        "module_name": "button_debouncer",
+        "classified_system": "DEBOUNCER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 5,
+        "ports": [
+          {
+            "name": "clk",
+            "direction": "input",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung nhịp hệ thống"
+          },
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Reset tích cực cao"
+          },
+          {
+            "name": "btn_in",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Tín hiệu vật lý từ nút bấm cơ học (bị rung nảy nhiễu)"
+          },
+          {
+            "name": "btn_clean",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Tín hiệu nút bấm sạch sau khi lọc bỏ rung nhiễu"
+          },
+          {
+            "name": "btn_pressed_pulse",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Xung kích 1 chu kỳ clk khi nút vừa được nhấn xuống"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "button_debouncer",
+        "actual_module_name": "button_debouncer",
+        "port_enforcer_modified": false,
+        "rtl_lines": 61
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_button_debouncer",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_button_debouncer.v",
+        "lines": 150,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 31,
+        "FFs": 25,
+        "combinational_functions": 28,
+        "total_pins": 5,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 1.077
+    },
+    {
+      "id": 11,
+      "name": "digital_lock_fsm",
+      "category": "Sequential & FSM",
+      "gen_time_s": 109.5,
+      "spec_analysis": {
+        "module_name": "digital_lock_fsm",
+        "classified_system": "DIGITAL_LOCK",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 8,
+        "ports": [
+          {
+            "name": "clk",
+            "direction": "input",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Input 1-bit, Xung clock hệ thống"
+          },
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Input 1-bit, Tín hiệu reset hệ thống (active-high)"
+          },
+          {
+            "name": "key_code",
+            "direction": "input",
+            "width": 4,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Input 4-bit, Mã phím số nhập vào (0 - 9)"
+          },
+          {
+            "name": "enter_btn",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Input 1-bit, Nút nhấn xác nhận nhập số"
+          },
+          {
+            "name": "unlocked",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Output 1-bit, Trạng thái mở khóa thành công"
+          },
+          {
+            "name": "alarm",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Output 1-bit, Còi báo động khi nhập sai quá 3 lần"
+          },
+          {
+            "name": "attempts_left",
+            "direction": "output",
+            "width": 2,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Output 2-bit, Số lần thử còn lại (ban đầu là 3)"
+          },
+          {
+            "name": "state_out",
+            "direction": "output",
+            "width": 3,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Output 3-bit, Giám sát trạng thái FSM"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "digital_lock_fsm",
+        "actual_module_name": "digital_lock_fsm",
+        "port_enforcer_modified": false,
+        "rtl_lines": 110
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": false,
+        "final_pass": false,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "#   [FAIL] Correct password failed to unlock",
+              "#   [FAIL] Wrong attempt 2 mismatch",
+              "#   [FAIL] Wrong attempt 3 mismatch",
+              "#   [FAIL] TEST VERIFICATION FOR MODULE 'digital_lock_fsm' FAILED WITH 3 ERRORS!"
+            ]
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [
+          "#   [FAIL] Correct password failed to unlock",
+          "#   [FAIL] Wrong attempt 2 mismatch",
+          "#   [FAIL] Wrong attempt 3 mismatch",
+          "#   [FAIL] TEST VERIFICATION FOR MODULE 'digital_lock_fsm' FAILED WITH 3 ERRORS!"
+        ],
+        "diagnosis": {
+          "stage": "simulate",
+          "category": "Sai lệch kết quả logic / Testbench báo lỗi",
+          "error_type": "",
+          "root_cause": "Đầu ra thực tế khác với đầu ra mong đợi trong Testbench.",
+          "suggested_fix": "Kiểm tra phương trình logic hoặc xung nhịp enable."
+        }
+      },
+      "tb_metrics": {
+        "tb_name": "tb_digital_lock_fsm",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_digital_lock_fsm.v",
+        "lines": 130,
+        "scenario_count": 4,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior"
+        ],
+        "boundary_region_count": 2,
+        "boundary_coverage_pct": 40.0,
+        "passed_assertions": 1,
+        "failed_assertions": 3,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": null,
+      "status": "FAIL",
+      "eval_time_s": 0.435
+    },
+    {
+      "id": 12,
+      "name": "smart_home_alarm",
+      "category": "Sequential & FSM",
+      "gen_time_s": 73.56,
+      "spec_analysis": {
+        "module_name": "canh_bao_an_ninh_bao_chay_nha_thong_minh",
+        "classified_system": "SMART_ALARM",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 8,
+        "ports": [
+          {
+            "name": "clk",
+            "direction": "input",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung nhịp hệ thống"
+          },
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Reset tích cực mức cao"
+          },
+          {
+            "name": "motion_pir",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cảm biến chuyển động hồng ngoại phát hiện đột nhập"
+          },
+          {
+            "name": "smoke_gas",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cảm biến khói/khí gas cháy nổ"
+          },
+          {
+            "name": "arm_mode",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Chế độ kích hoạt báo động của chủ nhà (1: Bật bảo vệ, 0: Tắt)"
+          },
+          {
+            "name": "siren",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Còi hú báo động âm thanh"
+          },
+          {
+            "name": "sprinkler",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Van xả nước cứu hỏa tự động"
+          },
+          {
+            "name": "status_code",
+            "direction": "output",
+            "width": 2,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Mã trạng thái (0: An toàn, 1: Có trộm, 2: Cháy nổ)"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "smart_home_security_fire_alarm",
+        "actual_module_name": "smart_home_security_fire_alarm",
+        "port_enforcer_modified": false,
+        "rtl_lines": 48
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_smart_home_security_fire_alarm",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_smart_home_security_fire_alarm.v",
+        "lines": 172,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 4,
+        "FFs": 4,
+        "combinational_functions": 2,
+        "total_pins": 9,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 1.022
+    },
+    {
+      "id": 13,
+      "name": "sync_fifo",
+      "category": "Memory",
+      "gen_time_s": 82.82,
+      "spec_analysis": {
+        "module_name": "sync_fifo",
+        "classified_system": "FIFO",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 5,
+        "ports": [
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Xung nhịp và reset đồng bộ"
+          },
+          {
+            "name": "rd_en",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cho phép ghi/đọc"
+          },
+          {
+            "name": "DATA_W",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "1:0] din: Dữ liệu ghi"
+          },
+          {
+            "name": "empty",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cờ đầy/rỗng"
+          },
+          {
+            "name": "level",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Số phần tử hiện có"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "sync_fifo",
+        "actual_module_name": "sync_fifo",
+        "port_enforcer_modified": true,
+        "rtl_lines": 60
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": false,
+        "final_pass": false,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "compile",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\sync_fifo.v(14): near \"wire\": syntax error, unexpected wire, expecting IDENTIFIER or TYPE_IDENTIFIER or '='",
+              "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\sync_fifo.v(18): 'DATA_W' already declared in this scope."
+            ]
+          }
+        ],
+        "final_stage": "compile",
+        "final_errors": [
+          "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\sync_fifo.v(14): near \"wire\": syntax error, unexpected wire, expecting IDENTIFIER or TYPE_IDENTIFIER or '='",
+          "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\sync_fifo.v(18): 'DATA_W' already declared in this scope."
+        ],
+        "diagnosis": {
+          "stage": "compile",
+          "category": "duplicate_entity_declaration",
+          "error_type": "duplicate_entity_declaration",
+          "root_cause": "near \"wire\": syntax error, unexpected wire, expecting IDENTIFIER or TYPE_IDENTIFIER or '='",
+          "suggested_fix": "Prefix top-level schematic with 'top_' and instantiate the core entity inside it."
+        }
+      },
+      "tb_metrics": {
+        "tb_name": "tb_sync_fifo",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_sync_fifo.v",
+        "lines": 157,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 0,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": null,
+      "status": "FAIL",
+      "eval_time_s": 0.045
+    },
+    {
+      "id": 14,
+      "name": "ram_dual_port",
+      "category": "Memory",
+      "gen_time_s": 53.05,
+      "spec_analysis": {
+        "module_name": "ram_dual_port",
+        "classified_system": "CUSTOM_LOGIC",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 5,
+        "ports": [
+          {
+            "name": "clk",
+            "direction": "input",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung nhịp chung"
+          },
+          {
+            "name": "we",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cho phép ghi"
+          },
+          {
+            "name": "raddr",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Địa chỉ ghi/đọc"
+          },
+          {
+            "name": "din",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu ghi"
+          },
+          {
+            "name": "dout",
+            "direction": "output",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu đọc"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "ram_dual_port",
+        "actual_module_name": "ram_dual_port",
+        "port_enforcer_modified": true,
+        "rtl_lines": 29
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": false,
+        "final_pass": false,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "#   [FAIL] Scenario 1 [zero_min]: Output contains undefined or floating (X/Z) bits!",
+              "#   [FAIL] Scenario 2 [interior]: Output contains undefined or floating (X/Z) bits!",
+              "#   [FAIL] Scenario 3 [mode_contrast]: Output contains undefined or floating (X/Z) bits!",
+              "#   [FAIL] Scenario 4 [mode_contrast]: Output contains undefined or floating (X/Z) bits!",
+              "#   [FAIL] Scenario 5 [upper_max]: Output contains undefined or floating (X/Z) bits!",
+              "#   [FAIL] Scenario 6 [signed_edge]: Output contains undefined or floating (X/Z) bits!",
+              "#   [FAIL] Scenario 7 [signed_edge]: Output contains undefined or floating (X/Z) bits!",
+              "#   [FAIL] TEST VERIFICATION FOR MODULE 'ram_dual_port' FAILED WITH 7 ERRORS!"
+            ]
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [
+          "#   [FAIL] Scenario 1 [zero_min]: Output contains undefined or floating (X/Z) bits!",
+          "#   [FAIL] Scenario 2 [interior]: Output contains undefined or floating (X/Z) bits!",
+          "#   [FAIL] Scenario 3 [mode_contrast]: Output contains undefined or floating (X/Z) bits!",
+          "#   [FAIL] Scenario 4 [mode_contrast]: Output contains undefined or floating (X/Z) bits!",
+          "#   [FAIL] Scenario 5 [upper_max]: Output contains undefined or floating (X/Z) bits!",
+          "#   [FAIL] Scenario 6 [signed_edge]: Output contains undefined or floating (X/Z) bits!",
+          "#   [FAIL] Scenario 7 [signed_edge]: Output contains undefined or floating (X/Z) bits!",
+          "#   [FAIL] TEST VERIFICATION FOR MODULE 'ram_dual_port' FAILED WITH 7 ERRORS!"
+        ],
+        "diagnosis": {
+          "stage": "simulate",
+          "category": "Sai lệch kết quả logic / Testbench báo lỗi",
+          "error_type": "",
+          "root_cause": "Đầu ra thực tế khác với đầu ra mong đợi trong Testbench.",
+          "suggested_fix": "Kiểm tra phương trình logic hoặc xung nhịp enable."
+        }
+      },
+      "tb_metrics": {
+        "tb_name": "tb_ram_dual_port",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_ram_dual_port.v",
+        "lines": 164,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 0,
+        "failed_assertions": 7,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": null,
+      "status": "FAIL",
+      "eval_time_s": 0.429
+    },
+    {
+      "id": 15,
+      "name": "gpio_port_8bit",
+      "category": "Peripheral & Comm",
+      "gen_time_s": 73.08,
+      "spec_analysis": {
+        "module_name": "gpio_port_8bit",
+        "classified_system": "SHIFT_REG",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 9,
+        "ports": [
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Xung nhịp và reset đồng bộ"
+          },
+          {
+            "name": "addr",
+            "direction": "input",
+            "width": 2,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "00 = DIR, 01 = OUT, 10 = IN (chỉ đọc)"
+          },
+          {
+            "name": "we",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cho phép ghi"
+          },
+          {
+            "name": "wdata",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu ghi"
+          },
+          {
+            "name": "pin_in",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Giá trị đọc từ chân vật lý"
+          },
+          {
+            "name": "rdata",
+            "direction": "output",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu đọc"
+          },
+          {
+            "name": "pin_out",
+            "direction": "output",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Giá trị đưa ra chân"
+          },
+          {
+            "name": "pin_oe",
+            "direction": "output",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cho phép xuất từng chân (output enable)"
+          },
+          {
+            "name": "flip",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "flop đồng bộ hóa."
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "gpio_port_8bit",
+        "actual_module_name": "gpio_port_8bit",
+        "port_enforcer_modified": true,
+        "rtl_lines": 61
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_gpio_port_8bit",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_gpio_port_8bit.v",
+        "lines": 165,
+        "scenario_count": 8,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 8,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 0,
+        "FFs": 0,
+        "combinational_functions": 0,
+        "total_pins": 45,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 1.006
+    },
+    {
+      "id": 16,
+      "name": "uart_tx",
+      "category": "Peripheral & Comm",
+      "gen_time_s": 102.83,
+      "spec_analysis": {
+        "module_name": "uart_tx",
+        "classified_system": "UART_TX",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 6,
+        "ports": [
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Xung nhịp và reset đồng bộ tích cực cao"
+          },
+          {
+            "name": "tx_start",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Xung bắt đầu truyền"
+          },
+          {
+            "name": "tx_data",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Byte cần gửi"
+          },
+          {
+            "name": "tx",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Đường truyền nối tiếp (idle = 1)"
+          },
+          {
+            "name": "busy",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Đang truyền"
+          },
+          {
+            "name": "done",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Xung 1 chu kỳ khi gửi xong"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "uart_tx",
+        "actual_module_name": "uart_tx",
+        "port_enforcer_modified": true,
+        "rtl_lines": 98
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_uart_tx",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_uart_tx.v",
+        "lines": 159,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 0,
+        "FFs": 0,
+        "combinational_functions": 0,
+        "total_pins": 13,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 0.986
+    },
+    {
+      "id": 17,
+      "name": "spi_master",
+      "category": "Peripheral & Comm",
+      "gen_time_s": 101.68,
+      "spec_analysis": {
+        "module_name": "spi_master",
+        "classified_system": "CUSTOM_FSM",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 9,
+        "ports": [
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Xung nhịp và reset đồng bộ"
+          },
+          {
+            "name": "start",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Xung bắt đầu truyền"
+          },
+          {
+            "name": "mosi_data",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Byte cần gửi"
+          },
+          {
+            "name": "miso",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu từ slave"
+          },
+          {
+            "name": "sclk",
+            "direction": "output",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung nhịp SPI"
+          },
+          {
+            "name": "mosi",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu tới slave"
+          },
+          {
+            "name": "cs_n",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Chọn slave, tích cực thấp"
+          },
+          {
+            "name": "miso_data",
+            "direction": "output",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Byte nhận được"
+          },
+          {
+            "name": "done",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Trạng thái giao dịch"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "spi_master",
+        "actual_module_name": "spi_master",
+        "port_enforcer_modified": true,
+        "rtl_lines": 115
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_spi_master",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_spi_master.v",
+        "lines": 173,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "VerilogDB Static Structural Estimation",
+        "family": "Altera FPGA (Cyclone II Equivalent)",
+        "LEs": 112,
+        "FFs": 36,
+        "combinational_functions": 76,
+        "total_pins": 23,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 0.733
+    },
+    {
+      "id": 18,
+      "name": "sbox_4bit",
+      "category": "Security & Crypto",
+      "gen_time_s": 93.96,
+      "spec_analysis": {
+        "module_name": "sbox_4bit",
+        "classified_system": "CUSTOM_LOGIC",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 3,
+        "ports": [
+          {
+            "name": "din",
+            "direction": "input",
+            "width": 4,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu vào"
+          },
+          {
+            "name": "inv",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "0 = S-box thuận, 1 = S-box nghịch"
+          },
+          {
+            "name": "dout",
+            "direction": "output",
+            "width": 4,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu sau thay thế"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "sbox_4bit",
+        "actual_module_name": "sbox_4bit",
+        "port_enforcer_modified": false,
+        "rtl_lines": 75
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_sbox_4bit",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_sbox_4bit.v",
+        "lines": 151,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 9,
+        "FFs": 0,
+        "combinational_functions": 9,
+        "total_pins": 9,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 0.952
+    },
+    {
+      "id": 19,
+      "name": "clock_divider_even",
+      "category": "Clock & Error Handling",
+      "gen_time_s": 56.38,
+      "spec_analysis": {
+        "module_name": "clock_divider_even",
+        "classified_system": "COUNTER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 4,
+        "ports": [
+          {
+            "name": "clk_in",
+            "direction": "input",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung nhịp vào"
+          },
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Reset đồng bộ tích cực cao"
+          },
+          {
+            "name": "div",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Hệ số chia chẵn (2, 4, 6, ...)"
+          },
+          {
+            "name": "clk_out",
+            "direction": "output",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung nhịp ra, tần số = f_in / div"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "clock_divider_even",
+        "actual_module_name": "clock_divider_even",
+        "port_enforcer_modified": false,
+        "rtl_lines": 35
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": false,
+        "final_pass": false,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "#   [FAIL] Count-up sequence mismatch",
+              "#   [FAIL] TEST VERIFICATION FOR MODULE 'clock_divider_even' FAILED WITH 1 ERRORS!"
+            ]
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [
+          "#   [FAIL] Count-up sequence mismatch",
+          "#   [FAIL] TEST VERIFICATION FOR MODULE 'clock_divider_even' FAILED WITH 1 ERRORS!"
+        ],
+        "diagnosis": {
+          "stage": "simulate",
+          "category": "Sai lệch kết quả logic / Testbench báo lỗi",
+          "error_type": "",
+          "root_cause": "Đầu ra thực tế khác với đầu ra mong đợi trong Testbench.",
+          "suggested_fix": "Kiểm tra phương trình logic hoặc xung nhịp enable."
+        }
+      },
+      "tb_metrics": {
+        "tb_name": "tb_clock_divider_even",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_clock_divider_even.v",
+        "lines": 121,
+        "scenario_count": 4,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 3,
+        "failed_assertions": 1,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": null,
+      "status": "FAIL",
+      "eval_time_s": 0.421
+    },
+    {
+      "id": 20,
+      "name": "parity_checker",
+      "category": "Clock & Error Handling",
+      "gen_time_s": 73.41,
+      "spec_analysis": {
+        "module_name": "parity_checker",
+        "classified_system": "CUSTOM_LOGIC",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 5,
+        "ports": [
+          {
+            "name": "data",
+            "direction": "input",
+            "width": 8,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu"
+          },
+          {
+            "name": "parity_in",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Bit parity nhận được"
+          },
+          {
+            "name": "mode",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "0 = parity chẵn, 1 = parity lẻ"
+          },
+          {
+            "name": "parity_gen",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Bit parity cần gắn thêm"
+          },
+          {
+            "name": "error",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "1 nếu parity_in không khớp với parity_gen"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "parity_checker",
+        "actual_module_name": "parity_checker",
+        "port_enforcer_modified": false,
+        "rtl_lines": 40
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_parity_checker",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_parity_checker.v",
+        "lines": 163,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 4,
+        "FFs": 0,
+        "combinational_functions": 4,
+        "total_pins": 12,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 1.0
+    },
+    {
+      "id": 21,
+      "name": "hamming_7_4_codec",
+      "category": "Clock & Error Handling",
+      "gen_time_s": 91.56,
+      "spec_analysis": {
+        "module_name": "hamming_7_4_codec",
+        "classified_system": "DECODER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 6,
+        "ports": [
+          {
+            "name": "data_in",
+            "direction": "input",
+            "width": 4,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu cần mã hóa"
+          },
+          {
+            "name": "code_in",
+            "direction": "input",
+            "width": 7,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Từ mã nhận được (có thể lỗi)"
+          },
+          {
+            "name": "code_out",
+            "direction": "output",
+            "width": 7,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Từ mã Hamming"
+          },
+          {
+            "name": "data_out",
+            "direction": "output",
+            "width": 4,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Dữ liệu sau khi sửa lỗi"
+          },
+          {
+            "name": "syndrome",
+            "direction": "output",
+            "width": 3,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Hội chứng lỗi"
+          },
+          {
+            "name": "err_corrected",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Cờ có lỗi / đã sửa"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "hamming_7_4_codec",
+        "actual_module_name": "hamming_7_4_codec",
+        "port_enforcer_modified": true,
+        "rtl_lines": 64
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_hamming_7_4_codec",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_hamming_7_4_codec.v",
+        "lines": 157,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "VerilogDB Static Structural Estimation",
+        "family": "Altera FPGA (Cyclone II Equivalent)",
+        "LEs": 54,
+        "FFs": 16,
+        "combinational_functions": 38,
+        "total_pins": 26,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 0.721
+    },
+    {
+      "id": 22,
+      "name": "gray_counter_4bit",
+      "category": "Benchmark (VerilogEval)",
+      "gen_time_s": 64.28,
+      "spec_analysis": {
+        "module_name": "gray_counter_4bit",
+        "classified_system": "GRAY_COUNTER",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 4,
+        "ports": [
+          {
+            "name": "clk",
+            "direction": "input",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung clock hệ thống"
+          },
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Tín hiệu reset đồng bộ"
+          },
+          {
+            "name": "enable",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Tín hiệu cho phép đếm"
+          },
+          {
+            "name": "gray_out",
+            "direction": "output",
+            "width": 4,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Giá trị đếm mã Gray 4-bit"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "gray_counter_4bit",
+        "actual_module_name": "gray_counter_4bit",
+        "port_enforcer_modified": false,
+        "rtl_lines": 36
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_gray_counter_4bit",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_gray_counter_4bit.v",
+        "lines": 116,
+        "scenario_count": 17,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 17,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 9,
+        "FFs": 4,
+        "combinational_functions": 9,
+        "total_pins": 7,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 0.914
+    },
+    {
+      "id": 23,
+      "name": "pulse_detector",
+      "category": "Benchmark (RTLLM)",
+      "gen_time_s": 55.25,
+      "spec_analysis": {
+        "module_name": "pulse_detector",
+        "classified_system": "CUSTOM_LOGIC",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 5,
+        "ports": [
+          {
+            "name": "clk",
+            "direction": "input",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung clock hệ thống"
+          },
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Tín hiệu reset đồng bộ"
+          },
+          {
+            "name": "din",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Tín hiệu logic đầu vào cần phát hiện cạnh"
+          },
+          {
+            "name": "pulse_out",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Xung đơn chu kỳ clock đầu ra"
+          },
+          {
+            "name": "Flip",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Flop để khử hiện tượng bất ổn định (metastability) và phát hiện cạnh xung chính xác."
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "pulse_detector",
+        "actual_module_name": "pulse_detector",
+        "port_enforcer_modified": true,
+        "rtl_lines": 36
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": false,
+          "latches": 0,
+          "dangling_pins": 1,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": [
+            "DANGLING_INPUT: Cổng vào 'Flip' ở module 'pulse_detector' không được kết nối tới logic nào"
+          ]
+        },
+        "final": {
+          "valid": false,
+          "latches": 0,
+          "dangling_pins": 1,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": [
+            "DANGLING_INPUT: Cổng vào 'Flip' ở module 'pulse_detector' không được kết nối tới logic nào"
+          ]
+        }
+      },
+      "simulation": {
+        "pass_at_1": true,
+        "final_pass": true,
+        "retries_used": 0,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "simulate",
+            "success": true,
+            "passed": true,
+            "errors": []
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [],
+        "diagnosis": null
+      },
+      "tb_metrics": {
+        "tb_name": "tb_pulse_detector",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_pulse_detector.v",
+        "lines": 158,
+        "scenario_count": 7,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "mode_contrast",
+          "upper_max",
+          "signed_edge"
+        ],
+        "boundary_region_count": 5,
+        "boundary_coverage_pct": 100.0,
+        "passed_assertions": 7,
+        "failed_assertions": 0,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": {
+        "source": "Quartus II Analysis & Synthesis",
+        "family": "Cyclone II",
+        "LEs": 4,
+        "FFs": 3,
+        "combinational_functions": 4,
+        "total_pins": 5,
+        "memory_bits": 0,
+        "dsp_blocks": 0
+      },
+      "status": "PASS@1",
+      "eval_time_s": 0.972
+    },
+    {
+      "id": 24,
+      "name": "sequence_detector_1011",
+      "category": "Benchmark (VeriPrefer)",
+      "gen_time_s": 83.22,
+      "spec_analysis": {
+        "module_name": "sequence_detector_1011",
+        "classified_system": "SEQUENCE_DETECTOR",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": false,
+        "port_count": 5,
+        "ports": [
+          {
+            "name": "clk",
+            "direction": "input",
+            "width": 1,
+            "is_clk": true,
+            "is_rst": false,
+            "desc": "Xung clock hệ thống"
+          },
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": true,
+            "desc": "Tín hiệu reset đồng bộ"
+          },
+          {
+            "name": "din",
+            "direction": "input",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Luồng bit dữ liệu nối tiếp đầu vào"
+          },
+          {
+            "name": "detected",
+            "direction": "output",
+            "width": 1,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Báo hiệu phát hiện đúng chuỗi 1011"
+          },
+          {
+            "name": "state_out",
+            "direction": "output",
+            "width": 3,
+            "is_clk": false,
+            "is_rst": false,
+            "desc": "Giám sát trạng thái hiện tại của FSM"
+          }
+        ]
+      },
+      "task_type": "rtl",
+      "rtl_extraction": {
+        "has_valid_module_endmodule": true,
+        "raw_module_name": "sequence_detector_1011",
+        "actual_module_name": "sequence_detector_1011",
+        "port_enforcer_modified": false,
+        "rtl_lines": 67
+      },
+      "lint": {
+        "initial": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "post_enforce_sanitize": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        },
+        "final": {
+          "valid": true,
+          "latches": 0,
+          "dangling_pins": 0,
+          "race_conditions": 0,
+          "syntax_issues": 0,
+          "issues": []
+        }
+      },
+      "simulation": {
+        "pass_at_1": false,
+        "final_pass": false,
+        "retries_used": 1,
+        "attempts": [
+          {
+            "attempt": 1,
+            "stage": "compile",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "** Error: C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\src\\sequence_detector_1011.v(65): Register is illegal in left-hand side of continuous assignment"
+            ]
+          },
+          {
+            "attempt": 2,
+            "stage": "simulate",
+            "success": false,
+            "passed": false,
+            "errors": [
+              "#   [FAIL] Khong phat hien chuoi 1011: detected=0",
+              "#   [FAIL] TEST VERIFICATION FOR MODULE 'sequence_detector_1011' FAILED WITH 1 ERRORS!"
+            ]
+          }
+        ],
+        "final_stage": "simulate",
+        "final_errors": [
+          "#   [FAIL] Khong phat hien chuoi 1011: detected=0",
+          "#   [FAIL] TEST VERIFICATION FOR MODULE 'sequence_detector_1011' FAILED WITH 1 ERRORS!"
+        ],
+        "diagnosis": {
+          "stage": "simulate",
+          "category": "Sai lệch kết quả logic / Testbench báo lỗi",
+          "error_type": "",
+          "root_cause": "Đầu ra thực tế khác với đầu ra mong đợi trong Testbench.",
+          "suggested_fix": "Kiểm tra phương trình logic hoặc xung nhịp enable."
+        }
+      },
+      "tb_metrics": {
+        "tb_name": "tb_sequence_detector_1011",
+        "tb_path": "C:\\Users\\VJU-231101xx\\.gemini\\antigravity\\brain\\384dbbb0-8352-4275-b4cd-93fdc22cc241\\scratch\\eval_14b_work\\sim\\tb_sequence_detector_1011.v",
+        "lines": 126,
+        "scenario_count": 2,
+        "boundary_regions_covered": [
+          "zero_min",
+          "interior",
+          "signed_edge"
+        ],
+        "boundary_region_count": 3,
+        "boundary_coverage_pct": 60.0,
+        "passed_assertions": 1,
+        "failed_assertions": 1,
+        "has_watchdog": true,
+        "has_scoreboard": true
+      },
+      "quartus": null,
+      "status": "FAIL",
+      "eval_time_s": 0.476
+    },
+    {
+      "id": 25,
+      "name": "analog_pll_rf",
+      "category": "Guard Test (Analog)",
+      "gen_time_s": 0.0,
+      "spec_analysis": {
+        "module_name": "analog_pll_rf",
+        "classified_system": "ANALOG_AMS",
+        "is_unsupported_domain": true,
+        "unsupported_category": "ANALOG_AMS",
+        "is_30_percent_architecture": false,
+        "port_count": 0,
+        "ports": []
+      },
+      "task_type": "guard",
+      "guard_result": {
+        "rejected": true,
+        "guard_type": "OUT_OF_SCOPE",
+        "guard_category": "ANALOG_AMS",
+        "reason": "Yêu cầu thiết kế Mạch Tương Tự (Analog / Mixed-Signal). Hệ thống Spec2RTL chuyên biệt cho Logic Số Đồng Bộ (Synthesizable Synchronous Digital Logic). Mạch Analog đòi hỏi công cụ SPICE / Cadence Virtuoso và định cỡ Transistor (W/L), không thể tổng hợp bằng trình tổng hợp FPGA/ASIC (Quartus II)."
+      },
+      "status": "REJECTED (OUT_OF_SCOPE)",
+      "eval_time_s": 0.0
+    },
+    {
+      "id": 26,
+      "name": "systolic_array_npu_soc",
+      "category": "Guard Test (30% SoC)",
+      "gen_time_s": 0.0,
+      "spec_analysis": {
+        "module_name": "systolic_array_npu_soc",
+        "classified_system": "SOC_AI",
+        "is_unsupported_domain": false,
+        "unsupported_category": null,
+        "is_30_percent_architecture": true,
+        "port_count": 0,
+        "ports": []
+      },
+      "task_type": "guard",
+      "guard_result": {
+        "rejected": true,
+        "guard_type": "30%_SOC_GUARD",
+        "guard_category": "SOC_AI",
+        "reason": "Architectural Boundary Guard: 30% SoC/AI multi-block core rejected from 1-shot monolithic synthesis."
+      },
+      "status": "REJECTED (30%_SOC_GUARD)",
+      "eval_time_s": 0.0
+    }
+  ]
+}

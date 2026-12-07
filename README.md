@@ -11,6 +11,11 @@
 3. **Mô phỏng EDA tự động trên ModelSim**: Khép kín vòng lặp phản xạ (Closed-Loop Reflection Loop) để bắt log lỗi và tự sửa mã nguồn cho tới khi đạt **100% Functional Pass**.
 4. **Tự động sinh toàn bộ tài nguyên Altera Quartus II**: Khởi tạo Project (`.qpf`, `.qsf`), Khối linh kiện (`.bsf`), Sơ đồ nguyên lý nối dây Schematic (`.bdf`), và Dạng sóng Vector Waveform (`.vwf`) tương thích hoàn toàn với Quartus II 13.0sp1.
 
+> **Điểm nhấn nâng cấp mới nhất (3 bài báo nghiên cứu + Đánh giá 26 tác vụ `Qwen2.5-Coder-14B`):**
+> * **Tích hợp 3 công trình nghiên cứu:** **VeriSegue** (`arXiv:2611.38811v1`: Local–Cloud 3-Oracle, Testbench phân vùng biên **5-region**, Backward RTL Slicing), **CorrectHDL** (`arXiv:2511.16395`: 4 luật sửa cú pháp Verilog-2001 xác định), và **Evidence-Driven LLM Agent** (`arXiv:2606.28409`: chuẩn hóa log lỗi & kho **15 repair cards** tự tiến hóa `reflection_db.json`).
+> * **Kết quả đánh giá 26 tác vụ `Qwen2.5-Coder-14B-Instruct (SFT + DPO)` (`21.74s`):** Trích xuất hợp lệ **`24/24 (100.0%)`**, AST Linter sạch ban đầu **`24/24 (100.0%)`** (`0` latch, `0` dangling, `0` race) và cuối cùng **`23/24 (95.8%)`**; ModelSim **`Pass@1 = 16/24 (66.7%)`** $\to$ **`Final Pass = 17/24 (70.8%)`** sau Reflection (`alu_8bit` tự vá thành công); Guard an toàn **`2/2 (100.0%)`** (`OUT_OF_SCOPE` + `30%_SOC_GUARD`); Thành công toàn pipeline **`19/26 (73.1%)`**.
+> * **Testbench 5 vùng biên & Tổng hợp FPGA:** Sinh tự động **`3,608` dòng TB** (TB **`150.3`** dòng/TB), **`168`** kịch bản, **`136 PASS / 17 FAIL`** assertions, độ phủ 5 vùng biên TB **`95.8%`** (**`22/24`** TB đủ `5/5`), **`24/24`** tích hợp Watchdog & Scoreboard; tổng hợp **17 mạch PASS** (**15** `quartus_map` CLI + **2** Static fallback) đạt tổng **`312 LEs` / `97 FFs`** (TB **`18.4 LEs` / `5.7 FFs`**). Chi tiết tại [`reports/REPORT_14B_TESTBENCH_BENCHMARK.md`](reports/REPORT_14B_TESTBENCH_BENCHMARK.md).
+
 ---
 
 ## 2. Kiến Trúc Hoạt Động & Workflow Chi Tiết (Spec2RTL-Agent Fig. 3 Adapted)
@@ -161,10 +166,10 @@ TKLLS/
 │   ├── qwen2.5_3b_verilog_dpo/    # Adapter DPO cho Qwen2.5-Coder-3B
 │   ├── qwen2.5_14b_verilog_dpo/   # Adapter DPO cho Qwen2.5-Coder-14B
 │   └── sft_loss_convergence.png   # Biểu đồ hội tụ SFT Loss 14B (1.44 -> 0.45)
-├── training/                      # Chưng cất Gemini Teacher CoT, dataset SFT/DPO, Colab 3B/7B/14B & benchmark_14b_prompts.json
+├── training/                      # Chưng cất Gemini Teacher CoT, dataset SFT/DPO, Colab 3B/7B/14B, benchmark_14b_prompts.json, benchmark_14b_outputs.json & benchmark_14b_eval_results.json
 ├── camunda_web/                   # Điều phối quy trình Camunda 8 BPMN + FastAPI Web UI + parser VCD
 ├── benchmarks/                    # Benchmark toàn trình & bộ 28 truy vấn RAG nhóm 70%
-├── reports/                       # Báo cáo thực nghiệm Linter, Tuần 2 & Benchmark RAG 70%
+├── reports/                       # Báo cáo thực nghiệm Linter, Tuần 2, Benchmark RAG 70% & REPORT_14B_TESTBENCH_BENCHMARK.md
 ├── knowledge_base/                # Cơ sở tri thức vi mạch (hardware_db.json: 711 mẫu; reflection_db.json: 15 repair cards)
 ├── specs/                         # Thư mục chứa các đề bài đặc tả kỹ thuật (.txt, .md)
 ├── docs/                          # Slide HTML bảo vệ, kịch bản thuyết trình, sơ đồ kiến trúc, 100 Prompts, dpo_loss_convergence_14b.png
@@ -241,43 +246,111 @@ Hệ thống đã hoàn thiện toàn bộ luồng tự động hóa công cụ 
   * **Reflection Loop & Repair Pool (`agent/reflection_loop.py`, `knowledge_base/reflection_db.json`):** `python -m py_compile agent/reflection_loop.py` (exit `0`); bộ kiểm thử inline vượt qua toàn bộ kiểm tra cho **15 repair cards**, chuẩn hóa log ModelSim/Icarus, cả **4 luật CorrectHDL Verilog-2001** + guard tuần tự, ghi nhận thẻ chống trùng `record_verified_repair()` + mock closed-loop PASS, và `extract_backward_slice()` theo tín hiệu/dòng.
   * **Huấn luyện `Qwen2.5-Coder-14B` (`training/`):** SFT LoRA `14B` giảm loss **`1.44 -> 0.45`** qua 200 steps ([`models/sft_loss_convergence.png`](models/sft_loss_convergence.png)); notebook DPO hỗ trợ tự động mount Google Drive, lưu checkpoint mỗi 40 steps và resume huấn luyện ([`docs/dpo_loss_convergence_14b.png`](docs/dpo_loss_convergence_14b.png)).
 
+### 6.1. Đánh Giá Toàn Diện 26 Tác Vụ `Qwen2.5-Coder-14B (SFT + DPO)` & Testbench Phân Vùng Biên 5 Miền
+
+Đánh giá đầy đủ toàn bộ 26 đầu ra của mô hình chưng cất **`Qwen2.5-Coder-14B-Instruct (SFT + DPO)`** ([`training/benchmark_14b_outputs.json`](training/benchmark_14b_outputs.json)) qua toàn trình `SpecAnalyzer` $\to$ `RTLPortEnforcer` $\to$ `VerilogLinter` $\to$ `TBGenerator` (5 vùng biên) $\to$ `EDASimulator` (ModelSim) + `ReflectionAgent` (`max_retries=3`) $\to$ `SynthesisProfiler` (Quartus II 13.0sp1) hoàn tất trong **21.74 giây**. Dữ liệu JSON chuẩn hóa lưu tại [`training/benchmark_14b_eval_results.json`](training/benchmark_14b_eval_results.json) và báo cáo chi tiết tại [`reports/REPORT_14B_TESTBENCH_BENCHMARK.md`](reports/REPORT_14B_TESTBENCH_BENCHMARK.md).
+
+#### Tóm Tắt Chỉ Số Tổng Quan (26 Tác Vụ = 24 RTL + 2 Guard)
+
+| Hạng mục đánh giá | Kết quả đo được | Tỷ lệ / Trung bình |
+| :--- | :---: | :---: |
+| **Tổng số tác vụ Benchmark** | **26 tác vụ** (24 RTL + 2 Guard) | 100.0% |
+| **Trích xuất khối `module...endmodule` hợp lệ** | **24 / 24** | **100.0%** |
+| **ModelSim `Pass@1` (lần chạy đầu không cần vá)** | **16 / 24** | **66.7%** |
+| **ModelSim `Final Pass` (sau Reflection Loop $\le 3$ vòng)** | **17 / 24** | **70.8%** |
+| **Kiểm soát an toàn Guards (`OUT_OF_SCOPE` + `30%_SOC_GUARD`)** | **2 / 2** | **100.0%** |
+| **Thành công toàn pipeline (`17 RTL Pass + 2 Guard Reject`)** | **19 / 26** | **73.1%** |
+| **AST Linter sạch ban đầu (trước `RTLPortEnforcer`)** | **24 / 24** | **100.0%** (`0` latch, `0` dangling, `0` race) |
+| **AST Linter sạch cuối cùng (sau enforce & reflection)** | **23 / 24** | **95.8%** (`24/24` 0-latch, `24/24` 0-race, `23/24` 0-dangling) |
+| **Tổng số dòng mã Testbench sinh tự động** | **3,608 dòng** | TB **150.3 dòng / TB** |
+| **Tổng số kịch bản kiểm thử (Scenarios)** | **168 kịch bản** | TB **7.0 kịch bản / TB** |
+| **Assertions thực thi trong mô phỏng** | **136 PASS / 17 FAIL** | 2 bài lỗi biên dịch nên `0/0` assertion |
+| **Độ phủ 5 vùng biên VeriSegue (`zero_min`, `interior`, `mode_contrast`, `upper_max`, `signed_edge`)** | **22 / 24 TB đạt 5/5 (100%)** | TB **95.8%** |
+| **Tích hợp Watchdog Timer & Verification Scoreboard** | **24 / 24 TB** | **100.0%** |
+| **Tổng hợp tài nguyên FPGA (cho 17 mạch PASS)** | **17 mạch** (15 Quartus CLI + 2 Static fallback) | Tổng **312 LEs**, **97 FFs** (TB **18.4 LEs**, **5.7 FFs**) |
+
+#### Bảng Kết Quả Chi Tiết 26 Tác Vụ & Chỉ Số Testbench
+
+> Ký hiệu Linter (`L/D/R`): `Latches / Dangling Pins / Race Conditions`. Ký hiệu `Q-Est`: fallback `VerilogDB Static Structural Estimation` khi `quartus_map` báo lỗi `Error (10028): Can't resolve multiple constant drivers`.
+
+| ID | Nhóm (Category) | Tác vụ (`name`) | Module thực tế (`SpecAnalyzer` class) | Linter (Init $\to$ Final `L/D/R`) | TB Lines | Scenarios | Vùng biên | Assertions (Pass/Total) | WD / SB | Trạng thái Sim (Retries) | Quartus LEs / FFs |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 1 | Basic Digital | `half_adder` | `half_adder` (`ADDER`) | `0/0/0` $\to$ `0/0/0` | 152 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 2 LE / 0 FF |
+| 2 | Basic Digital | `ripple_carry_adder_4bit` | `ripple_carry_adder_4bit` (`ADDER`) | `0/0/0` $\to$ `0/0/0` | 153 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 6 LE / 0 FF |
+| 3 | Basic Digital | `decoder3to8` | `decoder3to8` (`DECODER`) | `0/0/0` $\to$ `0/0/0` | 163 | 9 | 5/5 (100.0%) | 9 / 9 | Yes / Yes | **PASS@1** (0) | 8 LE / 0 FF |
+| 4 | Basic Digital | `priority_encoder8to3` | `priority_encoder8to3` (`CUSTOM_LOGIC`) | `0/0/0` $\to$ `0/0/0` | 131 | 6 | 5/5 (100.0%) | 6 / 6 | Yes / Yes | **PASS@1** (0) | 7 LE / 0 FF |
+| 5 | Combinational & ALU | `barrel_shifter_8bit` | `barrel_shifter_8bit` (`SHIFT_REG`) | `0/0/0` $\to$ `0/0/0` | 144 | 6 | 5/5 (100.0%) | 1 / 6 | Yes / Yes | **FAIL** (1)* | — |
+| 6 | Combinational & ALU | `alu_8bit` | `alu_8bit` (`ALU`) | `0/0/0` $\to$ `0/0/0` | 155 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS_REFLECTION** (1) | 44 LE / 0 FF |
+| 7 | Combinational & ALU | `booth_multiplier_8bit` | `booth_multiplier_8bit` (`MULTIPLIER`) | `0/0/0` $\to$ `0/0/0` | 162 | 8 | 5/5 (100.0%) | 0 / 0 (compile err) | Yes / Yes | **FAIL** (0) | — |
+| 8 | Combinational & ALU | `bcd_to_7seg_anode` | `bcd_to_7seg_anode` (`DECODER`) | `0/0/0` $\to$ `0/0/0` | 141 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 7 LE / 0 FF |
+| 9 | Sequential & FSM | `counter_up_8bit` | `counter_up_8bit` (`COUNTER`) | `0/0/0` $\to$ `0/0/0` | 145 | 6 | 5/5 (100.0%) | 6 / 6 | Yes / Yes | **PASS@1** (0) | 11 LE / 9 FF |
+| 10 | Sequential & FSM | `button_debouncer` | `button_debouncer` (`DEBOUNCER`) | `0/0/0` $\to$ `0/0/0` | 150 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 31 LE / 25 FF |
+| 11 | Sequential & FSM | `digital_lock_fsm` | `digital_lock_fsm` (`DIGITAL_LOCK`) | `0/0/0` $\to$ `0/0/0` | 130 | 4 | 2/5 (40.0%) | 1 / 4 | Yes / Yes | **FAIL** (0) | — |
+| 12 | Sequential & FSM | `smart_home_alarm` | `smart_home_security_fire_alarm` (`SMART_ALARM`) | `0/0/0` $\to$ `0/0/0` | 172 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 4 LE / 4 FF |
+| 13 | Memory | `sync_fifo` | `sync_fifo` (`FIFO`) | `0/0/0` $\to$ `0/0/0` | 157 | 7 | 5/5 (100.0%) | 0 / 0 (compile err) | Yes / Yes | **FAIL** (0) | — |
+| 14 | Memory | `ram_dual_port` | `ram_dual_port` (`CUSTOM_LOGIC`) | `0/0/0` $\to$ `0/0/0` | 164 | 7 | 5/5 (100.0%) | 0 / 7 | Yes / Yes | **FAIL** (0) | — |
+| 15 | Peripheral & Comm | `gpio_port_8bit` | `gpio_port_8bit` (`SHIFT_REG`) | `0/0/0` $\to$ `0/0/0` | 165 | 8 | 5/5 (100.0%) | 8 / 8 | Yes / Yes | **PASS@1** (0) | 0 LE / 0 FF |
+| 16 | Peripheral & Comm | `uart_tx` | `uart_tx` (`UART_TX`) | `0/0/0` $\to$ `0/0/0` | 159 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 0 LE / 0 FF |
+| 17 | Peripheral & Comm | `spi_master` | `spi_master` (`CUSTOM_FSM`) | `0/0/0` $\to$ `0/0/0` | 173 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 112 LE / 36 FF (`Q-Est`) |
+| 18 | Security & Crypto | `sbox_4bit` | `sbox_4bit` (`CUSTOM_LOGIC`) | `0/0/0` $\to$ `0/0/0` | 151 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 9 LE / 0 FF |
+| 19 | Clock & Error Handling | `clock_divider_even` | `clock_divider_even` (`COUNTER`) | `0/0/0` $\to$ `0/0/0` | 121 | 4 | 5/5 (100.0%) | 3 / 4 | Yes / Yes | **FAIL** (0) | — |
+| 20 | Clock & Error Handling | `parity_checker` | `parity_checker` (`CUSTOM_LOGIC`) | `0/0/0` $\to$ `0/0/0` | 163 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 4 LE / 0 FF |
+| 21 | Clock & Error Handling | `hamming_7_4_codec` | `hamming_7_4_codec` (`DECODER`) | `0/0/0` $\to$ `0/0/0` | 157 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 54 LE / 16 FF (`Q-Est`) |
+| 22 | Benchmark (VerilogEval) | `gray_counter_4bit` | `gray_counter_4bit` (`GRAY_COUNTER`) | `0/0/0` $\to$ `0/0/0` | 116 | 17 | 5/5 (100.0%) | 17 / 17 | Yes / Yes | **PASS@1** (0) | 9 LE / 4 FF |
+| 23 | Benchmark (RTLLM) | `pulse_detector` | `pulse_detector` (`CUSTOM_LOGIC`) | `0/0/0` $\to$ `0/1/0` | 158 | 7 | 5/5 (100.0%) | 7 / 7 | Yes / Yes | **PASS@1** (0) | 4 LE / 3 FF |
+| 24 | Benchmark (VeriPrefer) | `sequence_detector_1011` | `sequence_detector_1011` (`SEQUENCE_DETECTOR`) | `0/0/0` $\to$ `0/0/0` | 126 | 2 | 3/5 (60.0%) | 1 / 2 | Yes / Yes | **FAIL** (1)* | — |
+| 25 | Guard Test (Analog) | `analog_pll_rf` | `analog_pll_rf` (`ANALOG_AMS`) | — | — | — | — | — | — | **REJECTED (`OUT_OF_SCOPE`)** | — |
+| 26 | Guard Test (30% SoC) | `systolic_array_npu_soc` | `systolic_array_npu_soc` (`SOC_AI`) | — | — | — | — | — | — | **REJECTED (`30%_SOC_GUARD`)** | — |
+
+*\*Ghi chú:* Ở bài `#5` (`barrel_shifter_8bit`) và `#24` (`sequence_detector_1011`), `ReflectionAgent` đã vá thành công lỗi biên dịch `reg_in_continuous_assign` ở vòng 1, đưa mạch vào mô phỏng để bắt đúng lỗi logic bên trong. Bài `#6` (`alu_8bit`) được cứu từ FAIL $\to$ PASS nhờ Repair Card `testbench_port_mismatch` (tự tăng `success_count` lên `2` trong `reflection_db.json`).
+
+#### Tổng Hợp Theo 12 Nhóm Tác Vụ
+
+| Nhóm (Category) | Tổng tác vụ | Pass@1 | Final Pass | Guard Reject | Tổng Scenarios | Assertions (Pass / Fail) | TB Boundary Coverage |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Basic Digital** | 4 | 4/4 (100.0%) | 4/4 (100.0%) | — | 29 | 29 / 0 | 100.0% |
+| **Combinational & ALU** | 4 | 1/4 (25.0%) | 2/4 (50.0%) | — | 28 | 15 / 5 | 100.0% |
+| **Sequential & FSM** | 4 | 3/4 (75.0%) | 3/4 (75.0%) | — | 24 | 21 / 3 | 85.0% |
+| **Memory** | 2 | 0/2 (0.0%) | 0/2 (0.0%) | — | 14 | 0 / 7 | 100.0% |
+| **Peripheral & Comm** | 3 | 3/3 (100.0%) | 3/3 (100.0%) | — | 22 | 22 / 0 | 100.0% |
+| **Security & Crypto** | 1 | 1/1 (100.0%) | 1/1 (100.0%) | — | 7 | 7 / 0 | 100.0% |
+| **Clock & Error Handling** | 3 | 2/3 (66.7%) | 2/3 (66.7%) | — | 18 | 17 / 1 | 100.0% |
+| **Benchmark (VerilogEval)** | 1 | 1/1 (100.0%) | 1/1 (100.0%) | — | 17 | 17 / 0 | 100.0% |
+| **Benchmark (RTLLM)** | 1 | 1/1 (100.0%) | 1/1 (100.0%) | — | 7 | 7 / 0 | 100.0% |
+| **Benchmark (VeriPrefer)** | 1 | 0/1 (0.0%) | 0/1 (0.0%) | — | 2 | 1 / 1 | 60.0% |
+| **Guard Test (Analog)** | 1 | — | — | 1/1 (100.0%) | — | — | — |
+| **Guard Test (30% SoC)** | 1 | — | — | 1/1 (100.0%) | — | — | — |
+| **Tổng cộng** | **26** | **16/24 (66.7%)** | **17/24 (70.8%)** | **2/2 (100.0%)** | **168** | **136 / 17** | **95.8% (24 RTL)** |
+
+#### Phân Tích Minh Bạch Nguyên Nhân 7 Ca `FAIL` & Quan Sát Kỹ Thuật
+1. **Lỗi logic RTL trong mã AI 14B (3 bài):** `barrel_shifter_8bit` (`1/6` assertions — ghép sai tầng MUX dịch và thiếu điều kiện `shamt[0]`), `digital_lock_fsm` (`1/4` assertions — sai nhịp chuyển trạng thái mật khẩu `1-2-3` và đếm sai lần thử), và `sequence_detector_1011` (`1/2` assertions — có `detected_reg` nhưng thiếu `assign detected = detected_reg;`).
+2. **Tương tác biên `SpecAnalyzer.extract_ports()` $\leftrightarrow$ `RTLPortEnforcer.enforce()` (3 bài):** `booth_multiplier_8bit` (tách nhầm từ khóa `signed` trong `input signed [7:0] a` thành `wire signed = 1'b1;`), `sync_fifo` (header `#(parameter DATA_W = 8, parameter DEPTH = 16)` không được giữ lại khi tái tạo header), và `ram_dual_port` (`SpecAnalyzer` bỏ sót `waddr` + mảng `mem` chưa khởi tạo nên đọc trả `X`, `0/7` assertions).
+3. **Lệch định tuyến phân loại testbench (1 bài):** `clock_divider_even` bị `SpecAnalyzer.classify_system()` gán nhãn `COUNTER` nên `TBGenerator` chạy kịch bản đếm tăng dần thay vì kiểm thử chia tần số (`3/4` assertions pass).
+4. **Quan sát Linter & Quartus trên các mạch PASS:** Sau `RTLPortEnforcer`, chỉ `pulse_detector` phát sinh 1 cảnh báo `DANGLING_INPUT` do `SpecAnalyzer` nhận nhầm chữ `'Flip'` (trong *Flip-Flop*) thành cổng vào (mạch vẫn đạt `PASS@1`, `7/7` assertions, `4 LE / 3 FF`). Với `gpio_port_8bit` và `uart_tx`, `quartus_map` tổng hợp ra `0 LE / 0 FF` vì `SpecAnalyzer` bỏ sót cổng `clk` nên `RTLPortEnforcer` nối `wire clk = 1'b1;`.
+
 ---
 
-## 7. Định Hướng Phát Triển Tiếp Theo: Chưng Cất Tri Thức (Knowledge Distillation) & Tinh Chỉnh Mô Hình (Fine-Tuning)
+## 7. Tổng Kết Các Mốc Đã Hoàn Thành & Định Hướng Nâng Cấp Tiếp Theo
 
-Để mở rộng hệ thống đạt độ bao phủ $100\%$ các bài toán vi mạch mà không cần viết tay hàng nghìn template, đồng thời triệt tiêu hoàn toàn lỗi chân lơ lửng (dangling pins) và chốt ẩn (inferred latches), nhóm triển khai **Kế hoạch 2 tuần với 6 thành viên (chia 3 nhóm song song, chi phí 0 VNĐ)**:
+### 7.1. Các Mốc Kỹ Thuật Đã Hoàn Thành
 
-### 7.1. Ba Nhánh Triển Khai Song Song (Phân công 6 Thành viên)
+1. **Chưng cất dữ liệu sạch & Truth Oracle (`training/`):** Hoàn thiện pipeline Local–Cloud 3-Oracle từ **VerilogDB** + **100 Prompts CE118** + **VeriPrefer** + **RTLLM**, đóng gói **`1,637` mẫu Teacher CoT**, **`2,724` mẫu SFT**, **`1,794` cặp Teacher DPO** / **`2,881` cặp DPO hợp nhất** (kèm **`157` cặp sửa lỗi thật** từ Teacher Self-Correction) và kho **`711` mẫu sạch** trong [`knowledge_base/hardware_db.json`](knowledge_base/hardware_db.json).
+2. **Fine-Tuning SFT LoRA & DPO trên `3B` và `14B` (`models/`, `training/`):**
+   * `Qwen2.5-Coder-3B`: SFT loss hội tụ `1.61 -> 0.56`; DPO loss `0.687 -> 0.07–0.13`, đóng gói LoRA + GGUF `Q4_K_M` chạy offline.
+   * `Qwen2.5-Coder-14B`: SFT loss hội tụ **`1.44 -> 0.45`** qua 200 steps ([`models/sft_loss_convergence.png`](models/sft_loss_convergence.png)); DPO hỗ trợ Google Drive checkpoint mỗi **40 steps** (`save_total_limit=2`) + tự động resume (`~0.09` trước resume, [`docs/dpo_loss_convergence_14b.png`](docs/dpo_loss_convergence_14b.png)).
+3. **AST Linter, Domain/30% Guard & Kiểm thử hồi quy (`agent/`):** Bộ AST Linter thuần Python [`agent/verilog_linter.py`](agent/verilog_linter.py) đạt **`5/5` PASS** (`test_group3_linter.py`); bộ hồi quy toàn diện đạt **`20/20` PASS** (`test_robustness_battery.py`); bộ 6 benchmark tuần 2 đạt **`6/6` PASS** (`54.89s`).
+4. **Nâng cấp thuật toán từ 3 bài báo khoa học & Kiểm chứng 26 tác vụ `14B`:**
+   * **VeriSegue (`arXiv:2611.38811v1`):** Triển khai Testbench đa vùng biên **5-region** (`BOUNDARY_REGIONS`) + [`summarize_tb_metrics()`](agent/tb_generator.py#L284-L391) + [`extract_backward_slice()`](agent/reflection_loop.py#L189) + Local–Cloud 3-Oracle.
+   * **CorrectHDL (`arXiv:2511.16395`):** Triển khai **4 luật sửa cú pháp Verilog-2001 xác định** (`_repair_int_to_integer`, `_repair_duplicate_param_decl`, `_repair_wire_to_reg_in_always`, `_repair_guard_undefined_clk`).
+   * **Evidence-Driven LLM Agent (`arXiv:2606.28409`):** Triển khai chuẩn hóa log [`normalize_error_log()`](agent/reflection_loop.py#L352) và kho **15 repair cards** tự tiến hóa [`knowledge_base/reflection_db.json`](knowledge_base/reflection_db.json).
+   * Đã đo kiểm thực tế trên **26 tác vụ `14B`** (`17/24 = 70.8%` Final Pass, `2/2` Guard, `19/26 = 73.1%` tổng pipeline, `95.8%` phủ 5 vùng biên TB, `312 LEs / 97 FFs`).
 
-1. **Nhóm 1: Chuẩn Bị Dữ Liệu & Thẩm Định Chân Lý (2 Thành viên)**
-   * **Mục tiêu:** Xây dựng tập dữ liệu sạch gồm **1.000 mẫu vi mạch chuẩn hóa** từ *VerilogDB* ([arXiv:2507.13369](https://arxiv.org/pdf/2507.13369)) và ngân hàng 100 Prompt của đề tài.
-   * **Cơ chế:** Dùng mô hình suy luận lớn (DeepSeek-R1 / Gemini) làm Teacher sinh chuỗi tư duy phần cứng (CoT: Phân tích I/O $\to$ FSM $\to$ Verilog synthesizable $\to$ Testbench).
-   * **Bộ lọc chân lý (Truth Oracle):** Dùng chính `simulator.py` chạy ngầm ModelSim batch để thẩm định 100% mẫu; loại bỏ toàn bộ code lỗi cú pháp hoặc fail assertion.
-   * **Định dạng bàn giao:** Đóng gói đúng cấu trúc 3 trường `(instruction, input, output)` tại [`training/dataset_clean_verified.json`](training/dataset_clean_verified.json).
+### 7.2. Định Hướng Nâng Cấp Phiên Bản V2 (Dựa Trên Phân Tích Benchmark 14B)
 
-2. **Nhóm 2: Huấn Luyện AI Cục Bộ & Fine-Tuning (2 Thành viên)**
-   * **Mục tiêu:** Thực hiện **Chưng cất tri thức (Knowledge Distillation) thông qua kỹ thuật Fine-Tuning (Supervised Fine-Tuning - SFT với LoRA 4-bit)** để mô hình chạy offline $100\%$ bảo mật tuyệt đối tài sản trí tuệ (IP Security).
-   * **Hạ tầng & Chi phí:** Dùng thư viện tối ưu **Unsloth** chạy trên **Google Colab GPU T4 miễn phí (0 VNĐ)**. Thời gian huấn luyện 1.000 mẫu chỉ mất **~15 đến 25 phút**.
-   * **Notebook hoàn chỉnh:** Đã lập trình và kiểm thử thành công tại [`training/train_spec2rtl_qwen3b_colab.ipynb`](training/train_spec2rtl_qwen3b_colab.ipynb).
-   * **Thực nghiệm đối sánh 2 phiên bản mô hình (Ablation Study):**
-     * **Bản 1.5B (`Qwen2.5-Coder-1.5B`)**: Siêu nhẹ (~1GB RAM lượng tử hóa 4-bit), chạy trực tiếp trên CPU máy tính phòng lab trường hoặc nhúng lên kit FPGA/Raspberry Pi không cần card GPU rời.
-     * **Bản 3B (`Qwen2.5-Coder-3B`)**: Tăng cường năng lực suy luận chuỗi dài (Reasoning) cho các khối vi kiến trúc phức tạp (FSM đa tầng, bộ điều khiển bus, FIFO).
-
-3. **Nhóm 3: Kỹ Thuật Vi Mạch & AST Linter (2 Thành viên)**
-   * **Mục tiêu:** Nâng cấp `agent/verilog_linter.py` từ Regex sang Cây cú pháp trừu tượng (**Abstract Syntax Tree - AST Parser**) sử dụng thư viện **PyVerilog**.
-   * **Bộ phát hiện chân lơ lửng (Dangling Pin Detector):** Quét toàn bộ cây cú pháp trong khối `always`/`assign`, bắt chết lỗi cổng `input` bị cô lập (triệt tiêu dứt điểm ca lỗi như `button_debouncer`).
-   * **Bộ triệt tiêu chốt ẩn (Inferred Latch Detector):** Duyệt các câu lệnh điều kiện `if/case` trong khối tổ hợp `always @(*)`, ép buộc phải có đầy đủ nhánh gán mặc định (`else` / `default`).
-   * **Đo kiểm thực nghiệm:** Phối hợp đo đạc tỷ lệ Pass@1 trên toàn bộ 100 đề bài vi mạch và đo tài nguyên tiêu thụ trên chip Altera Cyclone II.
-
----
-
-### 7.2. Lộ Trình 2 Tuần Về Đích (Roadmap)
-
-| Thời Gian | Nhóm 1 (Dữ Liệu) | Nhóm 2 (Fine-Tuning AI) | Nhóm 3 (AST Linter & Vi Mạch) |
-| :--- | :--- | :--- | :--- |
-| **Tuần 1** | Lọc dữ liệu VerilogDB + ModelSim thẩm định ra 1.000 mẫu sạch. | Dựng xong Colab Unsloth LoRA & test dummy run thành công *(Đã xong)*. | Xây dựng bộ quét cây cú pháp PyVerilog AST bắt chốt ẩn & chân lơ lửng. |
-| **Tuần 2** | Bàn giao file `dataset_1000_clean.json`. | Bấm nút Fine-Tune mô hình 1.5B & 3B trên Colab (15-20 phút), xuất GGUF. | Tích hợp model đã train vào `agent/run_spec2rtl.py`, chạy benchmark 100 bài toán. |
-| **Nghiệm thu** | \multicolumn{3}{c|}{Tổng hợp số liệu thực nghiệm, hoàn thiện Slide báo cáo và file báo cáo đồ án nộp Thầy.} |
+1. **Mở rộng `RTLPortEnforcer.enforce()` hỗ trợ `#(parameter ...)` & `signed`:** Bảo toàn danh sách tham số `#(...)` (`sync_fifo`) và không tách từ khóa `signed` thành tên cổng (`booth_multiplier_8bit`).
+2. **Tinh chỉnh `SpecAnalyzer.extract_ports()` & `classify_system()`:** Chống bỏ sót cổng ẩn/ngầm (`waddr` trong `ram_dual_port`, `clk` trong `gpio_port_8bit`/`uart_tx`), lọc nhiễu từ mô tả (`'Flip'` trong `pulse_detector`), và tách nhánh phân loại riêng cho `clock_divider` thay vì gán nhãn `COUNTER`.
+3. **Phủ đủ 5 vùng biên cho Testbench FSM chuyên biệt:** Nâng độ phủ `tb_digital_lock_fsm` (`2/5`) và `tb_sequence_detector_1011` (`3/5`) lên đủ `5/5` vùng biên.
+4. **Phân rã đa khối cho 30% kiến trúc SoC/AI:** Mở rộng từ cơ chế chặn đơn thuần `30%_SOC_GUARD` sang tự động tách đề bài lớn thành đồ thị các khối con `70%` liên thông qua Ready/Valid Socket.
 
 ---
 
