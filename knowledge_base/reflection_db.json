@@ -2,37 +2,166 @@
   {
     "error_type": "latch_inferred",
     "pattern": "inferred latch|combinational loop",
+    "normalized_signature": "latch_inferred_combinational",
     "diagnosis": "Quartus inferring latches because not all branches of if-else or case assign values to signals in combinational always @(*).",
-    "remedy": "Assign default values at the top of always @(*) block or ensure all if/else and case statement branches have complete assignments."
+    "remedy": "Assign default values at the top of always @(*) block or ensure all if/else and case statement branches have complete assignments.",
+    "repair_action": "manual_llm_hint",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
   },
   {
     "error_type": "blocking_in_sequential",
     "pattern": "blocking assignment in sequential|mixed assignment",
+    "normalized_signature": "blocking_in_sequential",
     "diagnosis": "Using '=' instead of '<=' in always @(posedge clk) causes race conditions and simulation-synthesis mismatches.",
-    "remedy": "Always use non-blocking assignments '<=' inside always @(posedge clk or negedge rst_n)."
+    "remedy": "Always use non-blocking assignments '<=' inside always @(posedge clk or negedge rst_n).",
+    "repair_action": "manual_llm_hint",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
   },
   {
     "error_type": "port_direction_mismatch",
     "pattern": "can't assign to input|cannot drive input",
+    "normalized_signature": "cannot_drive_input_port",
     "diagnosis": "Attempted to assign a value to an input port or output declared as wire inside always block.",
-    "remedy": "Input ports cannot be assigned. If output is assigned inside always block, declare it as reg or output reg."
+    "remedy": "Input ports cannot be assigned. If output is assigned inside always block, declare it as reg or output reg.",
+    "repair_action": "manual_llm_hint",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
   },
   {
     "error_type": "duplicate_entity_declaration",
     "pattern": "duplicate declarations of entity|already declared",
+    "normalized_signature": "duplicate_entity_declaration",
     "diagnosis": "Schematic (.bdf) entity name conflicts with Verilog module (.v) inside the same project.",
-    "remedy": "Prefix top-level schematic with 'top_' and instantiate the core entity inside it."
+    "remedy": "Prefix top-level schematic with 'top_' and instantiate the core entity inside it.",
+    "repair_action": "manual_llm_hint",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
   },
   {
     "error_type": "bus_width_mismatch",
     "pattern": "width mismatch|truncated|loss of precision",
+    "normalized_signature": "bus_width_mismatch",
     "diagnosis": "Bit-width discrepancy between operand and destination register.",
-    "remedy": "Explicitly match operand bit-widths or use bit extension/truncation operators."
+    "remedy": "Explicitly match operand bit-widths or use bit extension/truncation operators.",
+    "repair_action": "manual_llm_hint",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
   },
   {
     "error_type": "missing_reset_sensitivity",
     "pattern": "asynchronous reset not in sensitivity list",
+    "normalized_signature": "missing_reset_sensitivity",
     "diagnosis": "Asynchronous reset checked in if(!rst_n) but missing from always @(posedge clk or negedge rst_n).",
-    "remedy": "Include 'negedge rst_n' or 'posedge rst' in the always sensitivity list."
+    "remedy": "Include 'negedge rst_n' or 'posedge rst' in the always sensitivity list.",
+    "repair_action": "manual_llm_hint",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "sv_int_in_verilog2001",
+    "pattern": "near [\"']?int[\"']?.*syntax error|SystemVerilog keyword ['\"]?int['\"]?|Undefined variable:\\s*['\"]?int['\"]?",
+    "normalized_signature": "syntax_error_sv_int_in_verilog2001",
+    "diagnosis": "SystemVerilog 'int' keyword used in Verilog-2001 mode (e.g., 'for (int i = 0; ...)' or 'int i;').",
+    "remedy": "Replace 'int' with Verilog-2001 'integer' and hoist loop index declarations to module scope.",
+    "repair_action": "replace_int_with_integer",
+    "source": "correcthdl",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "duplicate_ansi_parameter_redeclaration",
+    "pattern": "Redeclaration of.*parameter|Parameter ['\"]?[A-Za-z0-9_]+['\"]? cannot be redeclared|parameter [A-Za-z0-9_]+ is already declared|redeclaration of parameter|Duplicate declaration of ['\"]?[A-Za-z0-9_]+['\"]?",
+    "normalized_signature": "duplicate_ansi_parameter_redeclaration",
+    "diagnosis": "Parameter declared in ANSI module header '#(...)' is redeclared inside the module body, which is illegal in Verilog-2001.",
+    "remedy": "Remove duplicate 'parameter' declarations from the module body when already declared in '#(...)'.",
+    "repair_action": "remove_duplicate_param_decl",
+    "source": "correcthdl",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "illegal_reference_to_net_in_always",
+    "pattern": "Illegal reference to net\\s+['\"]?[A-Za-z0-9_]+['\"]?|is not a valid l-value|procedural assignment to a non-register",
+    "normalized_signature": "illegal_reference_to_net_in_always",
+    "diagnosis": "Signal declared as net/wire (or non-reg output) is assigned procedurally inside an always block.",
+    "remedy": "Change non-input signal declaration from 'wire'/'output' to 'reg'/'output reg'.",
+    "repair_action": "wire_to_reg_in_always",
+    "source": "correcthdl",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "undefined_clk_in_always",
+    "pattern": "Undefined variable:\\s*['\"]?clk['\"]?|Unable to bind wire/reg\\s*['\"]?clk['\"]?",
+    "normalized_signature": "undefined_clk_in_always",
+    "diagnosis": "always @(posedge clk) references 'clk' even though 'clk' is not declared in module ports.",
+    "remedy": "Convert purely combinational always @(posedge clk) to always @(*); guard and report if block contains sequential state/reset.",
+    "repair_action": "guard_undefined_clk_combinational",
+    "source": "correcthdl",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "reg_in_continuous_assign",
+    "pattern": "Register is illegal in left-hand side of continuous assignment",
+    "normalized_signature": "reg_illegal_in_continuous_assign",
+    "diagnosis": "Signal declared as 'reg' is driven by a continuous 'assign' statement.",
+    "remedy": "Remove redundant 'assign' if driven in always block, or change declaration from 'reg' to 'wire'.",
+    "repair_action": "reg_to_wire_for_assign",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "invalid_display_format_specifier",
+    "pattern": "Invalid format specifier|%!",
+    "normalized_signature": "invalid_display_format_specifier",
+    "diagnosis": "Unescaped '%' or '%!' inside $display string triggers simulator format specifier failure.",
+    "remedy": "Replace '%!' or '100%' inside $display strings with 'PERCENT!' or '100 PERCENT'.",
+    "repair_action": "fix_display_percent",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "missing_port_connection_comma",
+    "pattern": "syntax error, unexpected '\\.'",
+    "normalized_signature": "missing_port_connection_comma",
+    "diagnosis": "Missing comma between named port connections '.port_a(...)' and '.port_b(...)' in module instantiation.",
+    "remedy": "Insert missing ',' between adjacent named port connection lines.",
+    "repair_action": "insert_missing_port_comma",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "module_instantiation_name_mismatch",
+    "pattern": "Instantiation of '[A-Za-z0-9_]+' failed",
+    "normalized_signature": "module_instantiation_name_mismatch",
+    "diagnosis": "Testbench instantiates a module name that differs from the actual RTL module declaration.",
+    "remedy": "Update instantiated module identifier in testbench to match the RTL module name.",
+    "repair_action": "sync_module_name",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "testbench_port_mismatch",
+    "pattern": "Port '[A-Za-z0-9_]+' not found in the connected module",
+    "normalized_signature": "testbench_port_mismatch",
+    "diagnosis": "Testbench port connections do not match the actual RTL module port interface.",
+    "remedy": "Regenerate testbench using TBGenerator to synchronize 100% with actual RTL ports.",
+    "repair_action": "regenerate_tb",
+    "source": "seed",
+    "verified": true,
+    "success_count": 1
   }
 ]
