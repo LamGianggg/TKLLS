@@ -1,0 +1,7 @@
+# Traffic Light Controller (traffic_light)
+## 1. Inputs:
+- clk: clock
+- rst: reset
+## 2. Outputs:
+- [2:0] light_ns: NS light
+- [2:0] light_ew: EW light

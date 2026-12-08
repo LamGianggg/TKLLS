@@ -1,0 +1,1 @@
+thiết kế mạch sẽ in ra 4 số cuối rồi in ra 1 vd: 24110369 thì sẽ lên 1 khi mấy số sau là 0,3,6,9

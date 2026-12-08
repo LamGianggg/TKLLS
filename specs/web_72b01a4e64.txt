@@ -1,0 +1,13 @@
+# Mạch phát hiện chuỗi số 7564 (seq_detect_7564)
+
+## 1. Đầu vào (Inputs):
+- CLK: Xung clock.
+- RESET: Tín hiệu reset.
+- [3:0] X: Chữ số đầu vào (4-bit BCD, mỗi chu kỳ clock nhận một chữ số từ 0 đến 9).
+
+## 2. Đầu ra (Outputs):
+- Y: Tín hiệu phát hiện (bằng 1 trong đúng 1 chu kỳ clock khi nhận đủ chuỗi 7 -> 5 -> 6 -> 4, ngược lại bằng 0).
+
+## 3. Hoạt động / Logic mong muốn:
+- Phát hiện chuỗi 4 chữ số liên tiếp `7 -> 5 -> 6 -> 4` (hỗ trợ chồng lấn).
+- Khi phát hiện đủ chuỗi, `Y = 1` trong đúng 1 chu kỳ clock rồi tự động trở về `0`.

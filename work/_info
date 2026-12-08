@@ -1,0 +1,119 @@
+m255
+K3
+13
+cModel Technology
+Z0 dD:\TKLLS
+vseq_detect_0347
+Z1 !s100 <X?NmhO3KQok[RmH?Yif23
+Z2 IU`eJ^T64<e[jzLLlTZ]LG3
+Z3 VRF?glIkc5ZWP5^Df4_Mka2
+Z4 dD:\TKLLS
+Z5 w1796634910
+Z6 8D:\TKLLS\src\seq_detect_0347.v
+Z7 FD:\TKLLS\src\seq_detect_0347.v
+L0 6
+Z8 OV;L;10.1d;51
+r1
+31
+Z9 !s108 1796634910.807000
+Z10 !s107 sim\tb_seq_detect_0347.v|D:\TKLLS\src\seq_detect_0347.v|
+Z11 !s90 D:\TKLLS\src\seq_detect_0347.v|sim\tb_seq_detect_0347.v|
+o-O0
+!i10b 1
+!s85 0
+!s101 -O0
+vseq_detect_10101
+!i10b 1
+!s100 9E`O0CE2oozHT<znYOM723
+I:7NaQi<kZ@i1i;Mcz=BDm1
+Vb<j22<LMmTcMnh]3Q5NLO2
+R4
+Z12 w1796634911
+8D:\TKLLS\src\seq_detect_10101.v
+FD:\TKLLS\src\seq_detect_10101.v
+L0 6
+R8
+r1
+!s85 0
+31
+Z13 !s108 1796634911.800000
+Z14 !s107 sim\tb_seq_detect_10101.v|D:\TKLLS\src\seq_detect_10101.v|
+Z15 !s90 D:\TKLLS\src\seq_detect_10101.v|sim\tb_seq_detect_10101.v|
+!s101 -O0
+o-O0
+vseq_detect_12345
+Z16 IfobNi0MfSRjZC@F[<eK;C0
+Z17 V]HmTIA?DYV;ZnSHP<JHE<0
+R4
+R12
+Z18 8D:\TKLLS\src\seq_detect_12345.v
+Z19 FD:\TKLLS\src\seq_detect_12345.v
+L0 6
+R8
+r1
+31
+Z20 !s108 1796634911.348000
+Z21 !s107 sim\tb_seq_detect_12345.v|D:\TKLLS\src\seq_detect_12345.v|
+Z22 !s90 D:\TKLLS\src\seq_detect_12345.v|sim\tb_seq_detect_12345.v|
+o-O0
+!i10b 1
+Z23 !s100 a_RHz?MYU>D;<Q6oUfDT<1
+!s85 0
+!s101 -O0
+vtb_seq_detect_0347
+Z24 IT3=fZzf28Tb>UN`:?IadU0
+Z25 Vm>CflVN:j8PQiIb2L_<5S2
+R4
+R5
+Z26 8sim\tb_seq_detect_0347.v
+Z27 Fsim\tb_seq_detect_0347.v
+L0 8
+R8
+r1
+31
+R9
+R10
+R11
+o-O0
+Z28 !s100 XSo@^7M_K28<b54l]HChn0
+!i10b 1
+!s85 0
+!s101 -O0
+vtb_seq_detect_10101
+!i10b 1
+!s100 TAY^deE9C8U2KbHCO[1[[3
+IP5S7C30cF4dZIV;cZTEQ02
+VH_XhYh@kPCZc?fVkAOfOf0
+R4
+R12
+8sim\tb_seq_detect_10101.v
+Fsim\tb_seq_detect_10101.v
+L0 8
+R8
+r1
+!s85 0
+31
+R13
+R14
+R15
+!s101 -O0
+o-O0
+vtb_seq_detect_12345
+Z29 I]hI`IlAT=h1^EDX3WRBjL2
+Z30 V46R9?N``m1cMc:h8V:G4R0
+R4
+R12
+Z31 8sim\tb_seq_detect_12345.v
+Z32 Fsim\tb_seq_detect_12345.v
+L0 8
+R8
+r1
+31
+R20
+R21
+R22
+o-O0
+!i10b 1
+Z33 !s100 jKXD^;3Hcc[<MVNfU>Ni61
+!s85 0
+!s101 -O0

@@ -1,124 +1,127 @@
 module digital_lock_fsm (
-    input  wire       clk,
-    input  wire       rst,
-    input  wire [3:0] key_code,
-    input  wire       enter_btn,
-    output reg        unlocked,
-    output reg        alarm,
-    output reg  [1:0] attempts_left,
-    output wire [2:0] state_out
+    input wire clk,
+    input wire rst,
+    input wire [3:0] key_code,
+    input wire enter_btn,
+    output reg unlocked,
+    output reg alarm,
+    output reg [1:0] attempts_left,
+    output reg [2:0] state_out
 );
 
     // Định nghĩa trạng thái FSM
-    parameter S_INIT   = 3'd0;
-    parameter S_DIGIT1 = 3'd1;
-    parameter S_DIGIT2 = 3'd2;
-    parameter S_DIGIT3 = 3'd3;
-    parameter S_PASS   = 3'd4;
-    parameter S_ALARM  = 3'd5;
+    parameter IDLE   = 3'b001;
+    parameter CHECK_1 = 3'b010;
+    parameter CHECK_2 = 3'b011;
+    parameter CHECK_3 = 3'b100;
+    parameter ALARM       = 3'b101;
 
-    // Password Preset: 1 - 2 - 3
-    localparam PASS_1 = 4'd1;
-    localparam PASS_2 = 4'd2;
-    localparam PASS_3 = 4'd3;
-    localparam PASS_4 = 4'd0;
+    // Mật khẩu cố định: 1, 2, 3
+    parameter PASS_0 = 4'd1;
+    parameter PASS_1 = 4'd2;
+    parameter PASS_2 = 4'd3;
 
-    reg [2:0] state, next_state;
-    reg [1:0] attempts_left_reg;
-    reg [2:0] unlock_timer;
+    // Thanh ghi nội bộ
+    reg [2:0] current_state, next_state;
+    reg [1:0] digit_idx; // Theo dõi vị trí nhập (0, 1, 2)
+    reg enter_btn_prev;
+    wire enter_pulse;
 
-    // Khối tuần tự: Cập nhật trạng thái và bộ đếm
+    // Edge detection cho enter_btn
+    assign enter_pulse = enter_btn && !enter_btn_prev;
+
+    // Logic tuần tự: Cập nhật trạng thái và thanh ghi
     always @(posedge clk or posedge rst) begin
         if (rst) begin
-            state        <= S_INIT;
-            unlocked     <= 1'b0;
-            alarm        <= 1'b0;
-            attempts_left_reg <= 2'd3;
-            unlock_timer  <= 3'd0;
+            current_state  <= IDLE;
+            attempts_left  <= 2'd3;
+            digit_idx      <= 2'd0;
+            enter_btn_prev <= 1'b0;
         end else begin
-            // Cập nhật trạng thái FSM
-            next_state <= state;
-            if (state == S_INIT) begin
-                if (key_code == PASS_1) begin
-                    next_state <= S_DIGIT1;
-                end else if (key_code == PASS_2) begin
-                    next_state <= S_DIGIT2;
-                end else if (key_code == PASS_3) begin
-                    next_state <= S_DIGIT3;
-                end else begin
-                    next_state <= S_INIT;
-                end
-            end else if (state == S_DIGIT1) begin
-                if (key_code == PASS_2) begin
-                    next_state <= S_DIGIT2;
-                end else begin
-                    next_state <= S_INIT;
-                end
-            end else if (state == S_DIGIT2) begin
-                if (key_code == PASS_3) begin
-                    next_state <= S_DIGIT3;
-                end else begin
-                    next_state <= S_INIT;
-                end
-            end else if (state == S_DIGIT3) begin
-                if (key_code == PASS_4) begin
-                    next_state <= S_PASS;
-                end else begin
-                    next_state <= S_INIT;
-                end
-            end else if (state == S_PASS) begin
-                if (enter_btn) begin
-                    next_state <= S_ALARM;
-                end else begin
-                    next_state <= S_INIT;
-                end
-            end else if (state == S_ALARM) begin
-                next_state <= S_ALARM;
-            end
+            current_state  <= next_state;
+            enter_btn_prev <= enter_btn;
 
-            // Cập nhật bộ đếm
-            if (state == S_ALARM) begin
-                unlock_timer <= 3'd0;
-            end else if (state == S_PASS) begin
-                if (enter_btn) begin
-                    unlock_timer <= unlock_timer + 1'b1;
-                    if (unlock_timer == 3'd5) begin
-                        next_state <= S_ALARM;
+            if (current_state == IDLE && enter_pulse) begin
+                // Kiểm tra mật khẩu
+                if (digit_idx == 2'd0) begin
+                    if (key_code == PASS_0) begin
+                        next_state <= CHECK_1;
+                    end else begin
+                        next_state <= IDLE;
+                        attempts_left <= attempts_left - 1'd1;
                     end
-                end
-            end
-
-            // Cập nhật trạng thái đầu ra
-            state        <= next_state;
-            unlocked     <= (state == S_PASS);
-            alarm        <= (state == S_ALARM);
-            attempts_left_reg <= attempts_left;
-        end
-    end
-
-    // Khối tổ hợp: Cập nhật attempts_left
-    always @(*) begin
-        if (state == S_ALARM) begin
-            attempts_left = 2'd0;
-        end else if (state == S_INIT) begin
-            attempts_left = attempts_left_reg;
-        end else if (state == S_ALARM) begin
-            attempts_left = attempts_left_reg;
-        end else if (state == S_PASS) begin
-            if (enter_btn) begin
-                if (attempts_left_reg == 2'd0) begin
-                    attempts_left = 2'd0;
+                end else if (current_state == CHECK_1 && digit_idx == 2'd1) begin
+                    if (key_code == PASS_1) begin
+                        next_state <= CHECK_2;
+                    end else begin
+                        next_state <= IDLE;
+                        attempts_left <= attempts_left - 1'd1;
+                    end
+                end else if (current_state == CHECK_2 && digit_idx == 2'd2) begin
+                    if (key_code == PASS_2) begin
+                        next_state <= CHECK_3;
+                        unlocked <= 1'd1;
+                    end else begin
+                        next_state <= IDLE;
+                        attempts_left <= attempts_left - 1'd1;
+                    end
                 end else begin
-                    attempts_left = attempts_left_reg - 1'd1;
+                    next_state <= IDLE;
+                    attempts_left <= attempts_left - 1'd1;
                 end
             end else begin
-                attempts_left = attempts_left_reg;
+                next_state <= current_state;
             end
-        end else begin
-            attempts_left = attempts_left_reg;
         end
     end
 
-    // Gán đầu ra
-    assign state_out      = state;
+    // Logic tổ hợp: Gán đầu ra
+    always @(*) begin
+        unlocked  = 1'd0;
+        alarm      = 1'd0;
+        attempts_left = 2'd3;
+        state_out  = 3'd0;
+
+        case (current_state)
+            IDLE: begin
+                state_out = 3'd1;
+                if (enter_pulse) begin
+                    state_out = 3'd2;
+                end
+            end
+            CHECK_1: begin
+                state_out = 3'd3;
+                if (enter_pulse) begin
+                    state_out = 3'd4;
+                end
+            end
+            CHECK_2: begin
+                state_out = 3'd5;
+                if (enter_pulse) begin
+                    state_out = 3'd6;
+                end
+            end
+            CHECK_3: begin
+                state_out = 3'd7;
+                if (enter_pulse) begin
+                    unlocked = 1'd1;
+                    state_out = 3'd8;
+                end
+            end
+            ALARM: begin
+                state_out = 3'd9;
+                alarm = 1'd1;
+            end
+            default: begin
+                state_out = 3'd0;
+            end
+        endcase
+
+        if (attempts_left < 2'd3) begin
+            alarm = 1'd1;
+        end else begin
+            alarm = 1'd0;
+        end
+    end
+
 endmodule

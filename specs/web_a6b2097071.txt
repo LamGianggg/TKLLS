@@ -1,0 +1,38 @@
+Hãy kiểm tra mạch phát hiện chuỗi số theo yêu cầu sau:
+
+**1. Mục tiêu:**
+Thiết kế mạch phát hiện chuỗi 4 chữ số cuối MSSV là `0347` (ví dụ MSSV: 99520347).
+
+**2. Input:**
+- `CLK`: Xung clock.
+- `RESET`: Tín hiệu reset.
+- `X`: Chữ số đầu vào, mỗi chu kỳ clock nhận một chữ số từ 0 đến 9.
+
+**3. Output:**
+- `Y = 1`: Khi mạch phát hiện chính xác chuỗi `0 → 3 → 4 → 7`.
+- `Y = 0`: Khi chuỗi chưa hoàn thành hoặc không khớp.
+- Tín hiệu Y chỉ được bật trong một chu kỳ clock khi phát hiện thành công.
+
+**4. Test cases cần kiểm tra:**
+
+| STT | Chuỗi Input | Expected Output |
+|---|---|---|
+| 1 | 0347 | 1 |
+| 2 | 1230347 | 1 |
+| 3 | 0342 | 0 |
+| 4 | 0374 | 0 |
+| 5 | 0346 | 0 |
+| 6 | 777777 | 0 |
+| 7 | 00347 | 1 |
+| 8 | 03470347 | 1 tại lần phát hiện thứ nhất và thứ hai |
+
+**5. Yêu cầu kiểm tra trên ModelSim:**
+- Tạo Testbench tự động đưa các chuỗi Input vào mạch.
+- Quan sát waveform của CLK, RESET, X và Y.
+- So sánh Expected Output với Actual Output.
+- Báo PASS nếu kết quả thực tế khớp với kết quả mong đợi.
+- Báo FAIL nếu có bất kỳ sai lệch nào.
+- Kiểm tra cả trường hợp chuỗi liên tiếp, chuỗi không hợp lệ và chuỗi xuất hiện nhiều lần.
+
+**6. Kết quả mong muốn:**
+Xuất bảng tổng hợp gồm Test Case, Input, Expected Output, Actual Output và PASS/FAIL. Không chỉ kiểm tra bằng mô phỏng mà cần xác nhận mạch hoạt động đúng theo yêu cầu.

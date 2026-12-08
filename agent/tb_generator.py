@@ -477,7 +477,9 @@ module {tb_name};
 endmodule
 """
         MaNguon = VerilogLinter.sanitize_verilog_code(code)
-        DuongDanXuat = os.path.join(self.ThuMucSim, f"{tb_name}.v")
+        sim_dir = self.ThuMucSim or getattr(self, "sim_dir", None) or "sim"
+        os.makedirs(sim_dir, exist_ok=True)
+        DuongDanXuat = os.path.join(sim_dir, f"{tb_name}.v")
         with open(DuongDanXuat, "w", encoding="utf-8") as TepTin:
             TepTin.write(MaNguon)
         return DuongDanXuat
@@ -560,6 +562,8 @@ endmodule
             return f"tb_{TenModule}", self.generate_digital_lock_tb(TenModule, DuongDanRtl=TepRtl)
         if NhomMach == "SEQUENCE_DETECTOR" and TenModule == "sequence_detector_1011" and ({"din", "detected"}.issubset(CongThucTe) or {"seq_in", "detected"}.issubset(CongThucTe)):
             return f"tb_{TenModule}", self.generate_sequence_detector_tb(TenModule)
+        if NhomMach == "SEQUENCE_DETECTOR":
+            return f"tb_{TenModule}", self.generate_custom_sequence_detector_tb(TenModule, TepRtl, spec_content)
         if NhomMach == "TEMPERATURE_MONITOR" and {"temp_celsius", "max_temp_limit", "fan_high_speed"}.issubset(CongThucTe):
             return f"tb_{TenModule}", self.generate_temperature_monitor_tb(TenModule, TepRtl)
 
@@ -2198,7 +2202,9 @@ module {tb_name};
 endmodule
 """
         MaNguon = VerilogLinter.sanitize_verilog_code(code)
-        DuongDanXuat = os.path.join(self.ThuMucSim, f"{tb_name}.v")
+        sim_dir = self.ThuMucSim or getattr(self, "sim_dir", None) or "sim"
+        os.makedirs(sim_dir, exist_ok=True)
+        DuongDanXuat = os.path.join(sim_dir, f"{tb_name}.v")
         with open(DuongDanXuat, "w", encoding="utf-8") as TepTin:
             TepTin.write(MaNguon)
         return DuongDanXuat
@@ -2336,7 +2342,9 @@ module {tb_name};
 endmodule
 """
         MaNguon = VerilogLinter.sanitize_verilog_code(code)
-        DuongDanXuat = os.path.join(self.ThuMucSim, f"{tb_name}.v")
+        sim_dir = self.ThuMucSim or getattr(self, "sim_dir", None) or "sim"
+        os.makedirs(sim_dir, exist_ok=True)
+        DuongDanXuat = os.path.join(sim_dir, f"{tb_name}.v")
         with open(DuongDanXuat, "w", encoding="utf-8") as TepTin:
             TepTin.write(MaNguon)
         return DuongDanXuat
@@ -2461,7 +2469,9 @@ module {tb_name};
 endmodule
 """
         MaNguon = VerilogLinter.sanitize_verilog_code(code)
-        DuongDanXuat = os.path.join(self.ThuMucSim, f"{tb_name}.v")
+        sim_dir = self.ThuMucSim or getattr(self, "sim_dir", None) or "sim"
+        os.makedirs(sim_dir, exist_ok=True)
+        DuongDanXuat = os.path.join(sim_dir, f"{tb_name}.v")
         with open(DuongDanXuat, "w", encoding="utf-8") as TepTin:
             TepTin.write(MaNguon)
         return DuongDanXuat
@@ -2691,7 +2701,9 @@ module {tb_name};
 endmodule
 """
         MaNguon = VerilogLinter.sanitize_verilog_code(code)
-        DuongDanXuat = os.path.join(self.ThuMucSim, f"{tb_name}.v")
+        sim_dir = self.ThuMucSim or getattr(self, "sim_dir", None) or "sim"
+        os.makedirs(sim_dir, exist_ok=True)
+        DuongDanXuat = os.path.join(sim_dir, f"{tb_name}.v")
         with open(DuongDanXuat, "w", encoding="utf-8") as TepTin:
             TepTin.write(MaNguon)
         return DuongDanXuat
@@ -2888,7 +2900,9 @@ module {tb_name};
 endmodule
 """
         MaNguon = VerilogLinter.sanitize_verilog_code(code)
-        DuongDanXuat = os.path.join(self.ThuMucSim, f"{tb_name}.v")
+        sim_dir = self.ThuMucSim or getattr(self, "sim_dir", None) or "sim"
+        os.makedirs(sim_dir, exist_ok=True)
+        DuongDanXuat = os.path.join(sim_dir, f"{tb_name}.v")
         with open(DuongDanXuat, "w", encoding="utf-8") as TepTin:
             TepTin.write(MaNguon)
         return DuongDanXuat
@@ -3151,7 +3165,216 @@ module {tb_name};
 endmodule
 """
         MaNguon = VerilogLinter.sanitize_verilog_code(code)
-        DuongDanXuat = os.path.join(self.ThuMucSim, f"{tb_name}.v")
+        sim_dir = self.ThuMucSim or getattr(self, "sim_dir", None) or "sim"
+        os.makedirs(sim_dir, exist_ok=True)
+        DuongDanXuat = os.path.join(sim_dir, f"{tb_name}.v")
+        with open(DuongDanXuat, "w", encoding="utf-8") as TepTin:
+            TepTin.write(MaNguon)
+        return DuongDanXuat
+
+    def generate_custom_sequence_detector_tb(self, TenModule, TepRtl, spec_content=""):
+        """
+        [FSM Tổng quát - Sequence Detector] Tự động bóc chuỗi mục tiêu từ spec/tên module
+        và cổng thực tế của RTL, sinh Testbench tự kiểm tra phủ 5 vùng biên VeriSegue
+        cho mọi chuỗi số/bit bất kỳ (hỗ trợ chồng lấn và không gối đầu).
+        """
+        tb_name = f"tb_{TenModule}"
+        _, ports = self._parse_rtl_ports(TepRtl) if TepRtl and os.path.exists(TepRtl) else (None, [])
+        clk_pin = "clk"
+        rst_pin = "rst"
+        din_pin = "din"
+        din_width = 1
+        out_pin = "detected"
+        state_pin = None
+        state_width = 3
+        for p in ports:
+            n = p["name"]
+            if p.get("direction") == "input":
+                if p.get("is_clk"):
+                    clk_pin = n
+                elif p.get("is_rst"):
+                    rst_pin = n
+                else:
+                    din_pin = n
+                    din_width = int(p.get("width", 1))
+            elif p.get("direction") == "output":
+                if "state" in n.lower():
+                    state_pin = n
+                    state_width = int(p.get("width", 3))
+                else:
+                    out_pin = n
+
+        arrow_m = re.search(r'([0-9](?:\s*(?:->|→|-)\s*[0-9]){2,15})', spec_content or "")
+        pattern_str = re.sub(r'[^0-9]', '', arrow_m.group(1)) if arrow_m else None
+        if not pattern_str:
+            kw_m = re.search(
+                r'(?:chuỗi|chuoi|sequence|pattern|mssv[^\n]{0,20}là|detect(?:s|ing)?)\s*[`:=\"]*\s*([0-9]{3,16})',
+                spec_content or "",
+                re.IGNORECASE,
+            )
+            if kw_m:
+                pattern_str = kw_m.group(1)
+        if not pattern_str:
+            mod_m = re.search(r'([0-9]{3,16})', TenModule or "")
+            pattern_str = mod_m.group(1) if mod_m else "1011"
+
+        pattern = [int(c) for c in pattern_str]
+        non_overlapping = bool(
+            re.search(r'khong\s+goi\s+dau|không\s+gối\s+đầu|non[- ]?overlapping', spec_content or "", re.IGNORECASE)
+        )
+
+        def oracle_count(stream):
+            cnt = 0
+            matched = 0
+            for sym in stream:
+                if matched == len(pattern) and non_overlapping:
+                    matched = 0
+                window = pattern[:matched] + [sym]
+                matched = 0
+                for k in range(min(len(window), len(pattern)), 0, -1):
+                    if window[-k:] == pattern[:k]:
+                        matched = k
+                        break
+                if matched == len(pattern):
+                    cnt += 1
+            return cnt
+
+        noise_sym = 1 if pattern[-1] != 1 else 0
+        if din_width >= 4:
+            noise_sym = 9 if 9 not in pattern else (8 if 8 not in pattern else (pattern[-1] ^ 1))
+
+        prefix_noise = [1, 2, 3] if din_width >= 4 else [0, 1]
+        bad_last = pattern[:-1] + [noise_sym]
+        bad_mid = pattern[:1] + [noise_sym] + pattern[2:] if len(pattern) >= 3 else [noise_sym] * len(pattern)
+        all_noise = [noise_sym] * (len(pattern) + 2)
+        overlap_lead = [pattern[0]] + pattern
+        double_seq = pattern + pattern
+
+        scenarios = [
+            ("zero_min",      "Exact pattern",               pattern),
+            ("interior",      "Prefix noise + pattern",      prefix_noise + pattern),
+            ("mode_contrast", "Mismatch at last symbol",     bad_last),
+            ("upper_max",     "Mismatch in middle",          bad_mid),
+            ("upper_max",     "All non-matching symbols",    all_noise),
+            ("signed_edge",   "Repeated leading symbol",     overlap_lead),
+            ("signed_edge",   "Double consecutive pattern",  double_seq),
+        ]
+
+        din_decl = f"    reg  [{din_width-1}:0] {din_pin};" if din_width > 1 else f"    reg        {din_pin};"
+        state_wire = f"    wire [{state_width-1}:0] {state_pin};\n" if state_pin else ""
+        state_conn = f",\n        .{state_pin}({state_pin})" if state_pin else ""
+
+        tc_blocks = []
+        for idx, (region, desc, stream) in enumerate(scenarios, start=1):
+            exp_cnt = oracle_count(stream)
+            seq_label = "".join(str(x) for x in stream)
+            sends = " ".join(f"send_sym({din_width}'d{v});" for v in stream)
+            region_comment = self._boundary_comment(region, f"TC{idx}: {desc} ({seq_label})")
+            tc_blocks.append(f"""        {region_comment}
+        reset_dut();
+        {sends}
+        send_sym({din_width}'d{noise_sym});
+        total_tests = total_tests + 1;
+        if (det_count == {exp_cnt}) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] TC{idx} ({desc}): '{seq_label}' -> Expected={exp_cnt}, Actual=%0d", det_count);
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] TC{idx} ({desc}): '{seq_label}' -> Expected={exp_cnt}, Actual=%0d", det_count);
+        end""")
+
+        tc_body = "\n\n".join(tc_blocks)
+        code = f"""//==============================================================================
+// Testbench: {tb_name}
+// Description: Generalized 5-Region Self-Checking Testbench for {TenModule} (Pattern: '{pattern_str}')
+// Auto-generated by Spec2RTL Autonomous Engine (VeriSegue Boundary-Diversified)
+//==============================================================================
+`timescale 1ns / 1ps
+
+module {tb_name};
+
+    reg        {clk_pin};
+    reg        {rst_pin};
+{din_decl}
+    wire       {out_pin};
+{state_wire}
+    integer total_tests = 0;
+    integer passed_tests = 0;
+    integer failed_tests = 0;
+    integer det_count = 0;
+
+    {TenModule} dut (
+        .{clk_pin}({clk_pin}),
+        .{rst_pin}({rst_pin}),
+        .{din_pin}({din_pin}),
+        .{out_pin}({out_pin}){state_conn}
+    );
+
+    initial {clk_pin} = 1'b0;
+    always #10 {clk_pin} = ~{clk_pin};
+
+    // Watchdog Safety Timer Guard
+    initial begin
+        #100000;
+        $display("[HARNESS WATCHDOG TIMEOUT] Simulation exceeded safety limit (100 us)!");
+        $finish;
+    end
+
+    task reset_dut;
+        begin
+            {rst_pin} = 1'b1;
+            {din_pin} = {din_width}'d{noise_sym};
+            @(posedge {clk_pin}); #1;
+            @(posedge {clk_pin}); #1;
+            {rst_pin} = 1'b0;
+            det_count = 0;
+        end
+    endtask
+
+    task send_sym;
+        input [{din_width-1}:0] sym;
+        begin
+            @(negedge {clk_pin});
+            {din_pin} = sym;
+            @(posedge {clk_pin}); #1;
+            if ({out_pin} === 1'b1)
+                det_count = det_count + 1;
+        end
+    endtask
+
+    initial begin
+        $dumpfile("{TenModule}.vcd");
+        $dumpvars(0, {tb_name});
+
+        $display("============================================================================");
+        $display("   GENERALIZED SEQUENCE DETECTOR VERIFICATION: {TenModule} (Pattern '{pattern_str}')");
+        $display("============================================================================");
+
+{tc_body}
+
+        $display("============================================================================");
+        $display("       VERIFICATION SCOREBOARD (VeriPrefer Benchmark Standard)");
+        $display("============================================================================");
+        $display("  Total Test Scenarios : %0d", total_tests);
+        $display("  Passed Assertions    : %0d", passed_tests);
+        $display("  Failed Assertions    : %0d", failed_tests);
+        $display("  Functional Accuracy  : %0.1f PERCENT", (total_tests > 0 ? (passed_tests * 100.0) / total_tests : 100.0));
+        $display("============================================================================");
+        if (failed_tests == 0 && passed_tests == total_tests) begin
+            $display("  [SUCCESS] TEST VERIFICATION FOR MODULE '{TenModule}' PASSED 100 PERCENT!");
+        end else begin
+            $display("  [FAIL] TEST VERIFICATION FOR MODULE '{TenModule}' FAILED WITH %0d ERRORS!", failed_tests);
+        end
+        $display("============================================================================");
+        $finish;
+    end
+
+endmodule
+"""
+        MaNguon = VerilogLinter.sanitize_verilog_code(code)
+        sim_dir = self.ThuMucSim or getattr(self, "sim_dir", None) or "sim"
+        os.makedirs(sim_dir, exist_ok=True)
+        DuongDanXuat = os.path.join(sim_dir, f"{tb_name}.v")
         with open(DuongDanXuat, "w", encoding="utf-8") as TepTin:
             TepTin.write(MaNguon)
         return DuongDanXuat

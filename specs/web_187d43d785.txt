@@ -1,0 +1,1 @@
+# Mạch phát hiện chuỗi số 7564 (seq_detect_7564)

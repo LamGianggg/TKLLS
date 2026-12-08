@@ -1,0 +1,1 @@
+thiết kế bộ phát hiện chuỗi ký số nhập ở ngõ vào là chuỗi 4 ký số cuối cùng MSSV của bạn sinh viên VD: 24110369 thì ngõ ra sẽ lên 1 nếu chuỗi ngõ vào lần lượt là 0,3,6,9

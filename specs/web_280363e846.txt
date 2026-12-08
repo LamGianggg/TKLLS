@@ -1,0 +1,9 @@
+# Traffic Light Controller (traffic_light)
+## 1. Inputs:
+- clk: System clock
+- rst: Active-high reset
+## 2. Outputs:
+- [2:0] light_ns: North-South light
+- [2:0] light_ew: East-West light
+## 3. Behavior:
+- Finite State Machine cycling through GREEN, YELLOW, RED for North-South and East-West directions.

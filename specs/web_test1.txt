@@ -1,0 +1,7 @@
+# 4-Bit Up Counter (counter_4bit)
+## 1. Inputs:
+- clk: clock
+- rst: reset
+- en: enable
+## 2. Outputs:
+- [3:0] count: output

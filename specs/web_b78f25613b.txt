@@ -1,0 +1,1 @@
+mạch bcd_to_7seg_anode
