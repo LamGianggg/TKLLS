@@ -1,13 +1,15 @@
 """FastAPI Web App + Camunda 8 Orchestration Server for Spec2RTL."""
 
 import asyncio
+import io
 import os
 import sys
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -101,6 +103,50 @@ async def health():
     }
 
 
+@app.post("/api/upload-spec")
+async def upload_spec_file(file: UploadFile = File(...)):
+    filename = file.filename or "spec.txt"
+    ext = os.path.splitext(filename)[1].lower()
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="File rỗng, không có nội dung.")
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File quá lớn (tối đa 10 MB).")
+
+    text = ""
+    try:
+        if ext == ".pdf":
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(data))
+            pages = [(page.extract_text() or "").strip() for page in reader.pages]
+            text = "\n\n".join(p for p in pages if p)
+        elif ext == ".docx":
+            from docx import Document
+
+            doc = Document(io.BytesIO(data))
+            parts = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+            for table in doc.tables:
+                for row in table.rows:
+                    cells = [c.text.strip() for c in row.cells if c.text and c.text.strip()]
+                    if cells:
+                        parts.append(" | ".join(cells))
+            text = "\n".join(parts)
+        else:
+            if b"\x00" in data[:4096]:
+                raise HTTPException(status_code=400, detail=f"Định dạng '{ext or 'binary'}' không phải file văn bản.")
+            text = data.decode("utf-8", errors="replace").strip()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không đọc được file '{filename}': {exc}")
+
+    if not text.strip():
+        raise HTTPException(status_code=400, detail=f"Không trích xuất được chữ từ file '{filename}'.")
+
+    return {"filename": filename, "text": text}
+
+
 @app.post("/api/generate")
 async def start_generation(req: GenerateRequest):
     prompt = req.prompt.strip()
@@ -188,5 +234,36 @@ async def download_artifact(job_id: str, kind: str):
         if not vcd_path or not os.path.exists(vcd_path):
             raise HTTPException(status_code=404, detail="VCD file not available.")
         return FileResponse(vcd_path, filename=os.path.basename(vcd_path))
+    if kind == "all":
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            if job.get("verilog_code"):
+                zf.writestr(f"src/{module_name}.v", job["verilog_code"])
+            if job.get("testbench_code"):
+                zf.writestr(f"sim/tb_{module_name}.v", job["testbench_code"])
+            if job.get("logic_svg"):
+                zf.writestr(f"diagram/{module_name}.svg", job["logic_svg"])
+            vcd_path = job.get("vcd_path", "")
+            if vcd_path and os.path.exists(vcd_path):
+                zf.write(vcd_path, f"sim/{os.path.basename(vcd_path)}")
+            quartus_dir = ""
+            bdf_path = job.get("bdf_path", "")
+            if bdf_path and os.path.exists(bdf_path):
+                quartus_dir = os.path.dirname(bdf_path)
+            else:
+                candidate = os.path.abspath(os.path.join(CAMUNDA_WEB_DIR, "..", "quartus", module_name))
+                if os.path.isdir(candidate):
+                    quartus_dir = candidate
+            if quartus_dir and os.path.isdir(quartus_dir):
+                for root, _, files in os.walk(quartus_dir):
+                    for fname in files:
+                        fpath = os.path.join(root, fname)
+                        rel = os.path.relpath(fpath, quartus_dir)
+                        zf.write(fpath, f"quartus/{module_name}/{rel}")
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{module_name}_bundle.zip"'},
+        )
 
     raise HTTPException(status_code=400, detail="Invalid artifact kind.")

@@ -3,145 +3,323 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Spec2RTL × Camunda 8 — Prompt to Verilog &amp; Diagram</title>
+  <title>Spec2RTL x Camunda 8 — Prompt to Verilog &amp; Diagram</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/verilog.min.js"></script>
   <style>
-    .svg-container svg { display: block; max-width: none; height: auto; margin: 0 auto; }
-    .step-active { border-color: #3b82f6; background: rgba(59,130,246,0.12); color: #93c5fd; }
-    .step-done { border-color: #10b981; background: rgba(16,185,129,0.12); color: #6ee7b7; }
-    .step-reject { border-color: #ef4444; background: rgba(239,68,68,0.12); color: #fca5a5; }
+    :root {
+      --cream-bg: #FDFBF0;
+      --periwinkle-header: #89A8D6;
+      --soft-blue: #B6CDE8;
+      --navy-card: #1B3A6B;
+      --navy-deep: #0F2444;
+      --pill-blue: #5A80C4;
+      --pill-blue-hover: #496EB3;
+    }
+
+    body {
+      font-family: 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background-color: var(--cream-bg);
+      color: #0F2444;
+    }
+
+    code, pre, .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .svg-container svg {
+      display: block;
+      margin: 0 auto;
+      height: auto;
+    }
+
+    /* BPMN Step states */
+    .step-card {
+      border: 1.5px solid #9CB8DC;
+      background: #FFFFFF;
+      color: #334E7B;
+      transition: all 0.2s ease;
+    }
+    .step-active {
+      border-color: #2563EB;
+      background: #EFF6FF;
+      color: #1D4ED8;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+      font-weight: 700;
+    }
+    .step-done {
+      border-color: #059669;
+      background: #ECFDF5;
+      color: #047857;
+      font-weight: 600;
+    }
+    .step-reject {
+      border-color: #DC2626;
+      background: #FEF2F2;
+      color: #B91C1C;
+      font-weight: 700;
+    }
+
+    /* Custom toggle switch for use_distilled */
+    .toggle-track {
+      width: 40px;
+      height: 22px;
+      background-color: #0F2444;
+      border: 1.5px solid #5A80C4;
+      border-radius: 9999px;
+      position: relative;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+      flex-shrink: 0;
+    }
+    .toggle-thumb {
+      width: 16px;
+      height: 16px;
+      background-color: #DCE8F7;
+      border-radius: 9999px;
+      position: absolute;
+      top: 1.5px;
+      left: 2px;
+      transition: transform 0.2s ease, background-color 0.2s ease;
+    }
+    input#useDistilled:checked + .toggle-track {
+      background-color: #5A80C4;
+      border-color: #E3EEF9;
+    }
+    input#useDistilled:checked + .toggle-track .toggle-thumb {
+      transform: translateX(17px);
+      background-color: #FFFFFF;
+    }
+
+    /* Subtle scrollbar styling */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(27, 58, 107, 0.28);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(27, 58, 107, 0.45);
+    }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
-  <!-- Header -->
-  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-20">
-    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-orange-500 to-blue-600 flex items-center justify-center font-bold text-white shadow">
-          C8
-        </div>
-        <div>
-          <h1 class="text-lg font-bold tracking-tight">Spec2RTL × Camunda 8</h1>
-          <p class="text-xs text-slate-400">Nhập Prompt $\to$ Điều phối BPMN $\to$ Tự sinh Sơ đồ &amp; Code Verilog</p>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Periwinkle Header (#89A8D6) -->
+  <header class="bg-[#89A8D6] sticky top-0 z-30 shadow-sm">
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand: VJU Circular Emblem + Spec2RTL x Camunda 8 Title + Navy Underline -->
+      <div class="flex items-center gap-3.5">
+        <!-- VJU Emblem Logo -->
+        <img src="/static/Camumda%20Zeebe.png" alt="Vietnam Japan University Emblem" class="w-14 h-14 flex-shrink-0 rounded-full object-cover border-2 border-white drop-shadow-sm" />
+
+        <div class="flex flex-col">
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F2444] leading-tight">
+            Spec2RTL x Camunda 8
+          </h1>
+          <div class="h-[4px] w-full bg-[#1B3A6B] rounded-full mt-1"></div>
         </div>
       </div>
-      <div class="flex items-center gap-2 text-xs" id="healthBadges">
-        <span class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-400">Checking Camunda &amp; EDA...</span>
+
+      <!-- Right Controls: Upload Spec File Button -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <input type="file" id="specFileInput" accept=".txt,.md,.pdf,.docx,.csv,.json,.v,.sv,.log,.yaml,.yml" class="hidden" onchange="handleSpecFileUpload(event)" />
+        <button type="button" id="uploadSpecBtn" onclick="document.getElementById('specFileInput').click()"
+           class="inline-flex items-center justify-center gap-2 px-7 sm:px-9 py-2 rounded-xl bg-[#5A80C4] hover:bg-[#496EB3] active:scale-[0.98] text-white font-extrabold text-sm sm:text-base tracking-wide shadow-sm transition">
+          <span>TẢI YÊU CẦU</span>
+        </button>
       </div>
-      <a id="operateLink" href="http://localhost:8080" target="_blank"
-         class="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-xs font-semibold text-white transition">
-        Mở Camunda Operate ↗
-      </a>
     </div>
   </header>
 
-  <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 flex flex-col gap-5">
-    <!-- Prompt Input Card -->
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-lg">
-      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <label class="text-sm font-semibold text-slate-200">Đặc tả mạch số (Prompt Tiếng Việt / Tiếng Anh)</label>
-        <div class="flex flex-wrap gap-1.5 text-xs">
-          <button onclick="setPreset('counter')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">Counter 4-bit</button>
-          <button onclick="setPreset('traffic')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">Đèn giao thông (FSM)</button>
-          <button onclick="setPreset('vending')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">Máy bán nước (FSM)</button>
-          <button onclick="setPreset('alu')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">ALU 4-bit</button>
-        </div>
-      </div>
+  <!-- Main Workspace -->
+  <main class="max-w-[1400px] w-full mx-auto px-3 sm:px-6 py-5 sm:py-6 flex-1 flex flex-col">
+    <!-- Soft Blue Main Container (#B6CDE8) -->
+    <div class="bg-[#B6CDE8] rounded-3xl p-4 sm:p-6 shadow-md flex-1 flex flex-col gap-5">
 
-      <textarea id="promptInput" rows="4"
-        class="w-full rounded-lg bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none p-3 text-sm text-slate-100 placeholder-slate-500"
-        placeholder="Ví dụ: Thiết kế bộ đếm lên 4-bit (counter_4bit) có clk, rst tích cực cao, en cho phép đếm và ngõ ra [3:0] count..."></textarea>
-
-      <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-          <input type="checkbox" id="useDistilled" class="rounded bg-slate-800 border-slate-600" />
-          <span>Ưu tiên AI Qwen2.5-3B + Hybrid RAG (<code>--use-distilled</code>, tự fallback nếu chưa có trọng số)</span>
-        </label>
-        <button id="runBtn" onclick="startGeneration()"
-          class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 font-semibold text-sm text-white transition flex items-center gap-2">
-          <span>▶ Chạy Camunda Workflow</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- Camunda BPMN Pipeline Stepper -->
-    <section id="pipelineSection" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Camunda 8 BPMN Progress</span>
-          <span id="processKeyBadge" class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono"></span>
-        </div>
-        <span id="statusText" class="text-xs font-medium text-blue-400">Đang khởi tạo...</span>
-      </div>
-      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-        <div id="step_Task_AnalyzeSpec" class="border border-slate-800 rounded-lg p-2.5 text-center text-slate-400">1. Spec &amp; Guard</div>
-        <div id="step_Task_GenerateVerilog" class="border border-slate-800 rounded-lg p-2.5 text-center text-slate-400">2. Sinh Verilog &amp; TB</div>
-        <div id="step_Task_VerifyEDA" class="border border-slate-800 rounded-lg p-2.5 text-center text-slate-400">3. Linter &amp; Mô phỏng</div>
-        <div id="step_Task_ReflectionRepair" class="border border-slate-800 rounded-lg p-2.5 text-center text-slate-400">4. Reflection Repair</div>
-        <div id="step_Task_GenerateDiagrams" class="border border-slate-800 rounded-lg p-2.5 text-center text-slate-400">5. Sinh Sơ đồ &amp; BDF</div>
-      </div>
-      <div id="rejectAlert" class="hidden mt-3 p-3 rounded-lg bg-red-950/60 border border-red-800 text-xs text-red-200"></div>
-    </section>
-
-    <!-- Main Output Split: Diagrams + Verilog Code -->
-    <section class="grid grid-cols-1 lg:grid-cols-2 gap-5 flex-1">
-      <!-- Left: Diagrams -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl flex flex-col overflow-hidden min-h-[460px]">
-        <div class="border-b border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-900/60">
-          <div class="flex gap-1 text-xs">
-            <button onclick="switchDiagramTab('svg')" id="dtab_svg" class="px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium">Sơ đồ Logic (SVG)</button>
-            <button onclick="switchDiagramTab('block')" id="dtab_block" class="px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700">Sơ đồ Khối</button>
-            <button onclick="switchDiagramTab('fsm')" id="dtab_fsm" class="px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700">Sơ đồ FSM</button>
-            <button onclick="switchDiagramTab('wave')" id="dtab_wave" class="px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700">Waveform</button>
-          </div>
-          <div class="flex items-center gap-1 text-xs">
-            <button onclick="zoomSvg(1.2)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700">+</button>
-            <button onclick="zoomSvg(0.8)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700">-</button>
-            <button onclick="resetZoom()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700">100%</button>
+      <!-- Prompt Section: Top Label + Preset Pills + Dark Navy Prompt Card -->
+      <section class="flex flex-col gap-2.5">
+        <!-- Top Row: Vietnamese/English Prompt Label + Preset Pills -->
+        <div class="flex flex-wrap items-center justify-between gap-2.5 px-1">
+          <label for="promptInput" class="text-sm sm:text-base font-bold text-[#0F2444]">
+            Đặc tả mạch số (Prompt tiếng Việt/ tiếng Anh)
+          </label>
+          <div class="flex flex-wrap items-center gap-2 text-xs sm:text-[13px]" id="presetBar">
+            <button type="button" onclick="setPreset('counter', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              counter 4-bit
+            </button>
+            <button type="button" onclick="setPreset('traffic', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              Đèn giao thông (FSM)
+            </button>
+            <button type="button" onclick="setPreset('vending', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              Máy bán nước (FSM)
+            </button>
+            <button type="button" onclick="setPreset('alu', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              ALU - 4bit
+            </button>
           </div>
         </div>
-        <div class="p-4 flex-1 overflow-auto bg-white text-slate-900" id="diagramViewport">
-          <div id="diagram_svg" class="svg-container w-full min-h-full text-slate-500 text-sm">
-            Chưa có sơ đồ. Hãy nhập prompt và bấm Chạy Camunda Workflow.
-          </div>
-          <div id="diagram_block" class="hidden w-full min-h-full"></div>
-          <div id="diagram_fsm" class="hidden w-full min-h-full"></div>
-          <div id="diagram_wave" class="hidden w-full min-h-full bg-slate-950 text-slate-100 rounded-lg p-3 overflow-auto"></div>
-        </div>
-      </div>
 
-      <!-- Right: Verilog Code & Simulation Log -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl flex flex-col overflow-hidden min-h-[460px]">
-        <div class="border-b border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-900/60">
-          <div class="flex gap-1 text-xs">
-            <button onclick="switchCodeTab('rtl')" id="ctab_rtl" class="px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium">Verilog RTL</button>
-            <button onclick="switchCodeTab('tb')" id="ctab_tb" class="px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700">Testbench</button>
-            <button onclick="switchCodeTab('log')" id="ctab_log" class="px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700">Log Mô phỏng</button>
-          </div>
-          <div class="flex items-center gap-1.5 text-xs" id="downloadBar">
-            <span id="simBadge" class="hidden px-2 py-0.5 rounded font-semibold"></span>
-            <button onclick="copyCode()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy</button>
-            <a id="dlVerilog" href="#" class="hidden px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white">.v</a>
-            <a id="dlSvg" href="#" class="hidden px-2.5 py-1 rounded bg-indigo-700 hover:bg-indigo-600 text-white">.svg</a>
-            <a id="dlBdf" href="#" class="hidden px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-600 text-white">.bdf</a>
-            <a id="dlVcd" href="#" class="hidden px-2.5 py-1 rounded bg-cyan-700 hover:bg-cyan-600 text-white">.vcd</a>
+        <!-- Dark Navy Prompt Card (#1B3A6B) -->
+        <div class="bg-[#1B3A6B] rounded-2xl p-3.5 sm:p-4 shadow-md flex flex-col gap-3">
+          <textarea id="promptInput" rows="5"
+            class="w-full rounded-xl bg-white border-2 border-transparent focus:border-[#89A8D6] focus:outline-none p-3.5 text-sm text-[#0F2444] placeholder-slate-400 shadow-inner resize-y leading-relaxed"
+            placeholder="Ví dụ: Thiết kế bộ đếm lên 4-bit (counter_4bit) có clk, rst tích cực cao, en cho phép đếm và ngõ ra [3:0] count..."></textarea>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 px-0.5">
+            <!-- use_distilled Toggle -->
+            <label for="useDistilled" class="inline-flex items-center gap-2.5 text-xs sm:text-[13px] text-[#DCE8F7] cursor-pointer select-none">
+              <input type="checkbox" id="useDistilled" class="sr-only" />
+              <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+              <span>
+                <strong class="text-white font-semibold">use_distilled</strong>
+                <span class="text-[#B6CDE8] hidden sm:inline">— Ưu tiên AI Qwen2.5-3B + Hybrid RAG (tự fallback nếu chưa có trọng số)</span>
+              </span>
+            </label>
+
+            <!-- RUN Pill Button -->
+            <button id="runBtn" type="button" onclick="startGeneration()"
+              class="inline-flex items-center justify-center gap-2.5 px-7 sm:px-9 py-2 rounded-xl bg-[#5A80C4] hover:bg-[#496EB3] active:scale-[0.98] disabled:opacity-55 disabled:cursor-not-allowed text-white font-extrabold text-base tracking-wide shadow transition">
+              <span class="w-6 h-6 rounded-full bg-white text-[#1B3A6B] flex items-center justify-center shadow-sm">
+                <svg class="w-3.5 h-3.5 translate-x-[0.5px]" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M4.2 2.8a.75.75 0 0 1 .77-.04l8.5 5.2a.75.75 0 0 1 0 1.28l-8.5 5.2A.75.75 0 0 1 3.8 13.8V3.4a.75.75 0 0 1 .4-.6Z" />
+                </svg>
+              </span>
+              <span id="runBtnText">RUN</span>
+            </button>
           </div>
         </div>
-        <div class="flex-1 overflow-auto bg-[#0d1117] p-3 text-xs">
-          <pre id="panel_rtl"><code id="code_rtl" class="language-verilog">// Code Verilog RTL sẽ hiển thị tại đây...</code></pre>
-          <pre id="panel_tb" class="hidden"><code id="code_tb" class="language-verilog">// Testbench sẽ hiển thị tại đây...</code></pre>
-          <pre id="panel_log" class="hidden text-slate-300 whitespace-pre-wrap font-mono"></pre>
+      </section>
+
+      <!-- Camunda BPMN Pipeline Stepper -->
+      <section id="pipelineSection" class="hidden bg-white/85 backdrop-blur border border-[#89A8D6] rounded-2xl p-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-[#1B3A6B]">Camunda 8 BPMN Progress</span>
+            <span id="processKeyBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-[#1B3A6B] text-white font-mono"></span>
+          </div>
+          <span id="statusText" class="text-xs font-bold text-[#2563EB]">Đang khởi tạo...</span>
         </div>
-      </div>
-    </section>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+          <div id="step_Task_AnalyzeSpec" class="step-card rounded-xl p-2.5 text-center">1. Spec &amp; Guard</div>
+          <div id="step_Task_GenerateVerilog" class="step-card rounded-xl p-2.5 text-center">2. Sinh Verilog &amp; TB</div>
+          <div id="step_Task_VerifyEDA" class="step-card rounded-xl p-2.5 text-center">3. Linter &amp; Mô phỏng</div>
+          <div id="step_Task_ReflectionRepair" class="step-card rounded-xl p-2.5 text-center">4. Reflection Repair</div>
+          <div id="step_Task_GenerateDiagrams" class="step-card rounded-xl p-2.5 text-center">5. Sinh Sơ đồ &amp; BDF</div>
+        </div>
+        <div id="rejectAlert" class="hidden mt-3 p-3 rounded-xl bg-red-50 border border-red-300 text-xs font-medium text-red-800"></div>
+      </section>
+
+      <!-- Two Side-by-Side Output Cards -->
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-5 flex-1">
+
+        <!-- Left Output Card: Diagrams + Waveform -->
+        <div class="bg-white rounded-2xl shadow-md flex flex-col overflow-hidden h-[520px] lg:h-[560px] border border-[#89A8D6]/60">
+          <!-- Navy Card Header (#1B3A6B) -->
+          <div class="bg-[#1B3A6B] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <button type="button" onclick="switchDiagramTab('svg')" id="dtab_svg"
+                class="px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm transition">
+                Sơ đồ logic (SVG)
+              </button>
+              <button type="button" onclick="switchDiagramTab('block')" id="dtab_block"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                Sơ đồ khối
+              </button>
+              <button type="button" onclick="switchDiagramTab('fsm')" id="dtab_fsm"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                Sơ đồ FSM
+              </button>
+              <button type="button" onclick="switchDiagramTab('wave')" id="dtab_wave"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                Waveform
+              </button>
+            </div>
+
+            <!-- Zoom Controls -->
+            <div class="flex items-center gap-1 text-xs">
+              <button type="button" onclick="zoomSvg(1.2)" title="Phóng to"
+                class="px-2.5 py-1 rounded-full bg-[#0F2444] hover:bg-[#5A80C4] text-white font-bold transition">+</button>
+              <button type="button" onclick="zoomSvg(0.8)" title="Thu nhỏ"
+                class="px-2.5 py-1 rounded-full bg-[#0F2444] hover:bg-[#5A80C4] text-white font-bold transition">-</button>
+              <button type="button" onclick="resetZoom()" title="Kích thước gốc"
+                class="px-2.5 py-1 rounded-full bg-[#0F2444] hover:bg-[#5A80C4] text-white font-semibold transition">100%</button>
+            </div>
+          </div>
+
+          <!-- Left Viewport -->
+          <div class="p-4 flex-1 min-h-0 overflow-auto bg-white text-slate-900" id="diagramViewport">
+            <div id="diagram_svg" class="svg-container w-full min-h-full text-slate-500 text-sm">
+              <div class="py-16 text-center">Chưa có sơ đồ. Hãy nhập prompt hoặc chọn preset rồi bấm <strong>RUN</strong>.</div>
+            </div>
+            <div id="diagram_block" class="hidden svg-container w-full min-h-full text-slate-500 text-sm"></div>
+            <div id="diagram_fsm" class="hidden svg-container w-full min-h-full text-slate-500 text-sm"></div>
+            <div id="diagram_wave" class="hidden w-full min-h-full bg-white text-slate-900 rounded-xl p-3 overflow-auto"></div>
+          </div>
+        </div>
+
+        <!-- Right Output Card: Verilog RTL + TestBench + Log + Downloads -->
+        <div class="bg-white rounded-2xl shadow-md flex flex-col overflow-hidden h-[520px] lg:h-[560px] border border-[#1B3A6B]">
+          <!-- Navy Card Header (#1B3A6B) -->
+          <div class="bg-[#1B3A6B] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <button type="button" onclick="switchCodeTab('rtl')" id="ctab_rtl"
+                class="px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm transition">
+                Verilog RTL
+              </button>
+              <button type="button" onclick="switchCodeTab('tb')" id="ctab_tb"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                TestBench
+              </button>
+              <button type="button" onclick="switchCodeTab('log')" id="ctab_log"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                Log Mô Phỏng
+              </button>
+            </div>
+
+            <!-- Copy, PASS/FAIL Badge, and Artifact Downloads -->
+            <div class="flex flex-wrap items-center gap-1.5 text-xs" id="downloadBar">
+              <span id="simBadge" class="hidden px-2.5 py-1 rounded-full font-bold"></span>
+              <button type="button" id="copyBtn" onclick="copyCode()"
+                class="px-3 py-1 rounded-full bg-[#0F2444] hover:bg-[#5A80C4] text-white font-semibold transition">
+                Copy
+              </button>
+              <a id="dlAll" href="#" class="hidden px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-bold transition">Tải toàn bộ (.zip)</a>
+              <a id="dlVerilog" href="#" class="hidden px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition">.v</a>
+              <a id="dlSvg" href="#" class="hidden px-2.5 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition">.svg</a>
+              <a id="dlBdf" href="#" class="hidden px-2.5 py-1 rounded-full bg-amber-600 hover:bg-amber-500 text-white font-bold transition">.bdf</a>
+              <a id="dlVcd" href="#" class="hidden px-2.5 py-1 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition">.vcd</a>
+            </div>
+          </div>
+
+          <!-- Right Code / Log Viewport -->
+          <div class="flex-1 min-h-0 overflow-auto bg-white text-slate-900 p-4 text-xs leading-relaxed">
+            <pre id="panel_rtl" class="m-0"><code id="code_rtl" class="language-verilog !bg-white !text-slate-900">// Code Verilog RTL sẽ hiển thị tại đây...</code></pre>
+            <pre id="panel_tb" class="hidden m-0"><code id="code_tb" class="language-verilog !bg-white !text-slate-900">// TestBench sẽ hiển thị tại đây...</code></pre>
+            <pre id="panel_log" class="hidden m-0 text-slate-900 whitespace-pre-wrap font-mono"></pre>
+          </div>
+        </div>
+
+      </section>
+    </div>
   </main>
 
   <script>
-    mermaid.initialize({ startOnLoad: false, theme: "default" });
+    mermaid.initialize({ startOnLoad: false, theme: "default", securityLevel: "loose" });
 
     const PRESETS = {
       counter: `# 4-Bit Up Counter (counter_4bit)\n## 1. Inputs:\n- clk: Clock\n- rst: Active-high synchronous reset\n- en: Count enable\n## 2. Outputs:\n- [3:0] count: 4-bit counter output\n## 3. Behavior:\n- On posedge clk, if rst is 1 reset count to 0; else if en is 1 increment count by 1.`,
@@ -150,37 +328,85 @@
       alu: `# 4-Bit ALU (alu_4bit)\n## 1. Inputs:\n- [3:0] a: Operand A\n- [3:0] b: Operand B\n- [2:0] op: Operation select (0:ADD, 1:SUB, 2:AND, 3:OR, 4:XOR)\n## 2. Outputs:\n- [3:0] result: ALU output\n- zero: High when result is 0\n## 3. Behavior:\n- Combinational ALU performing arithmetic and logic operations based on op.`
     };
 
+    const DIAGRAM_TAB_ACTIVE = "px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm transition";
+    const DIAGRAM_TAB_INACTIVE = "px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition";
+    const CODE_TAB_ACTIVE = "px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm transition";
+    const CODE_TAB_INACTIVE = "px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition";
+
     let currentJobId = null;
     let pollTimer = null;
+    let pollActive = false;
+    let activeRunSeq = 0;
     let svgScale = 1.0;
     let waveZoom = 1.0;
     let lastWaveformData = null;
+    let lastRtlCode = "";
+    let lastTbCode = "";
+    let lastSimLog = "";
     let activeDiagramTab = "svg";
     let activeCodeTab = "rtl";
 
-    function setPreset(key) {
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function setPreset(key, btnEl) {
       document.getElementById("promptInput").value = PRESETS[key] || "";
+      document.querySelectorAll(".preset-btn").forEach(b => {
+        b.className = "preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition";
+      });
+      if (btnEl) {
+        btnEl.className = "preset-btn px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm ring-2 ring-white/80 transition";
+      }
     }
 
     async function checkHealth() {
       try {
         const res = await fetch("/api/health");
-        const data = await res.json();
-        document.getElementById("operateLink").href = data.operate_url || "http://localhost:8080";
-        const badges = [];
-        badges.push(badge("Camunda Zeebe", data.bpmn_deployed));
-        badges.push(badge("Yosys", data.tools?.yosys));
-        badges.push(badge("NetlistSVG", data.tools?.netlistsvg));
-        badges.push(badge("Icarus Verilog", data.tools?.iverilog));
-        document.getElementById("healthBadges").innerHTML = badges.join("");
+        if (!res.ok) return;
+        await res.json();
       } catch (e) {
-        document.getElementById("healthBadges").innerHTML = badge("Backend Offline", false);
+        // ignore health check errors
       }
     }
 
-    function badge(name, ok) {
-      const cls = ok ? "bg-emerald-950 text-emerald-300 border-emerald-800" : "bg-red-950 text-red-300 border-red-800";
-      return `<span class="px-2.5 py-1 rounded-full border ${cls}">${ok ? "●" : "○"} ${name}</span>`;
+    async function handleSpecFileUpload(event) {
+      const input = event.target;
+      const file = input.files && input.files[0];
+      if (!file) return;
+
+      const btn = document.getElementById("uploadSpecBtn");
+      const oldText = btn ? btn.textContent : "TẢI YÊU CẦU";
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "ĐANG ĐỌC FILE...";
+      }
+
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/upload-spec", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.detail || "Không đọc được file yêu cầu.");
+          return;
+        }
+        document.getElementById("promptInput").value = data.text || "";
+        document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("preset-active"));
+      } catch (e) {
+        alert("Lỗi khi tải file lên backend: " + e);
+      } finally {
+        input.value = "";
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = oldText;
+        }
+      }
     }
 
     function switchDiagramTab(tab) {
@@ -188,13 +414,14 @@
       ["svg", "block", "fsm", "wave"].forEach(t => {
         document.getElementById(`diagram_${t}`).classList.toggle("hidden", t !== tab);
         const btn = document.getElementById(`dtab_${t}`);
-        btn.className = t === tab
-          ? "px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium"
-          : "px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700";
+        btn.className = t === tab ? DIAGRAM_TAB_ACTIVE : DIAGRAM_TAB_INACTIVE;
       });
       const vp = document.getElementById("diagramViewport");
-      vp.classList.toggle("bg-slate-950", tab === "wave");
-      vp.classList.toggle("bg-white", tab !== "wave");
+      vp.classList.remove("bg-[#0B1528]");
+      vp.classList.add("bg-white");
+      if (tab !== "wave") {
+        fitSvgToContainer(tab);
+      }
     }
 
     function switchCodeTab(tab) {
@@ -202,23 +429,56 @@
       ["rtl", "tb", "log"].forEach(t => {
         document.getElementById(`panel_${t}`).classList.toggle("hidden", t !== tab);
         const btn = document.getElementById(`ctab_${t}`);
-        btn.className = t === tab
-          ? "px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium"
-          : "px-3 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700";
+        btn.className = t === tab ? CODE_TAB_ACTIVE : CODE_TAB_INACTIVE;
       });
     }
 
-    function fitSvgToContainer() {
-      const el = document.querySelector("#diagram_svg svg");
+    function fitSvgToContainer(tab = activeDiagramTab) {
+      const containerId = tab === "block" ? "diagram_block" : (tab === "fsm" ? "diagram_fsm" : "diagram_svg");
+      const el = document.querySelector(`#${containerId} svg`);
       if (!el) return;
+
+      // Ensure viewBox exists so SVG scales cleanly without clipping
       if (!el.getAttribute("viewBox")) {
-        const w = parseFloat(el.getAttribute("width")) || el.getBoundingClientRect().width || 800;
-        const h = parseFloat(el.getAttribute("height")) || el.getBoundingClientRect().height || 600;
-        el.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        let w = parseFloat(el.getAttribute("width"));
+        let h = parseFloat(el.getAttribute("height"));
+        if (!w || !h) {
+          try {
+            const bbox = el.getBBox();
+            if (bbox && bbox.width > 0 && bbox.height > 0) {
+              el.setAttribute("viewBox", `${bbox.x} ${bbox.y} ${bbox.width} ${bbox.height}`);
+            }
+          } catch (_) {
+            // ignore if hidden
+          }
+        }
+        if (!el.getAttribute("viewBox")) {
+          const rect = el.getBoundingClientRect();
+          w = w || rect.width || 800;
+          h = h || rect.height || 600;
+          el.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        }
       }
+
+      const vb = (el.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+      const vbW = (vb.length === 4 && vb[2] > 0) ? vb[2] : 800;
+      const vbH = (vb.length === 4 && vb[3] > 0) ? vb[3] : 600;
+
+      const vp = document.getElementById("diagramViewport");
+      const availW = Math.max((vp && vp.clientWidth > 64 ? vp.clientWidth - 32 : 600), 200);
+      const availH = Math.max((vp && vp.clientHeight > 64 ? vp.clientHeight - 32 : 440), 200);
+
+      // Fit within both viewport width and height at 100%, capping extreme upscaling on small diagrams
+      const baseScale = Math.min(availW / vbW, availH / vbH, 2.5);
+      const fitW = Math.max(1, Math.round(vbW * baseScale * svgScale));
+      const fitH = Math.max(1, Math.round(vbH * baseScale * svgScale));
+
+      el.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      el.removeAttribute("width");
       el.removeAttribute("height");
-      el.style.width = `${Math.round(svgScale * 100)}%`;
-      el.style.height = "auto";
+      el.style.maxWidth = "none";
+      el.style.width = `${fitW}px`;
+      el.style.height = `${fitH}px`;
     }
 
     function zoomSvg(factor) {
@@ -228,7 +488,7 @@
         return;
       }
       svgScale = Math.max(0.3, Math.min(3.0, svgScale * factor));
-      fitSvgToContainer();
+      fitSvgToContainer(activeDiagramTab);
     }
 
     function resetZoom() {
@@ -238,7 +498,7 @@
         return;
       }
       svgScale = 1.0;
-      fitSvgToContainer();
+      fitSvgToContainer(activeDiagramTab);
     }
 
     function binToHex(binStr) {
@@ -251,7 +511,8 @@
     }
 
     function valueAtTime(transitions, t) {
-      let val = transitions.length ? transitions[0][1] : "x";
+      if (!transitions || !transitions.length) return "x";
+      let val = transitions[0][1];
       for (const [ts, v] of transitions) {
         if (ts <= t) val = v;
         else break;
@@ -262,30 +523,32 @@
     function renderWaveform(wf) {
       const container = document.getElementById("diagram_wave");
       if (!wf || !wf.signals || wf.signals.length === 0) {
-        container.innerHTML = `<div class="text-slate-400 text-sm p-4">Chưa có dữ liệu Waveform (.vcd).</div>`;
+        container.innerHTML = `<div class="text-slate-500 text-sm p-4">Chưa có dữ liệu Waveform (.vcd).</div>`;
         return;
       }
+
       const signals = wf.signals;
       const endTime = Math.max(wf.end_time || 10, 1);
       const labelW = 150;
-      const valW = 68;
+      const valW = 72;
       const rowH = 34;
       const topH = 28;
       const plotW = Math.max(520, Math.round(620 * waveZoom));
       const totalW = labelW + valW + plotW + 20;
       const totalH = topH + signals.length * rowH + 12;
 
-      let svg = `<svg width="${totalW}" height="${totalH}" class="font-mono text-[11px] select-none" id="waveSvg">`;
-      svg += `<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="#020617" />`;
+      let svg = `<svg width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" style="font-family: Consolas, 'Courier New', monospace; font-size: 12px; text-rendering: geometricPrecision;" class="select-none" id="waveSvg">`;
+      svg += `<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="#ffffff" />`;
 
-      // Time ruler
+      // Time ruler + dashed gridlines (Quartus II light style)
       const ticks = 8;
       for (let i = 0; i <= ticks; i++) {
         const t = Math.round((endTime * i) / ticks);
-        const x = labelW + valW + (plotW * i) / ticks;
-        svg += `<line x1="${x}" y1="${topH - 6}" x2="${x}" y2="${totalH}" stroke="#1e293b" stroke-width="1" />`;
-        svg += `<text x="${x}" y="${topH - 10}" fill="#94a3b8" text-anchor="middle">${t}</text>`;
+        const x = Math.round(labelW + valW + (plotW * i) / ticks);
+        svg += `<line x1="${x}" y1="${topH - 6}" x2="${x}" y2="${totalH}" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2,3" shape-rendering="crispEdges" />`;
+        svg += `<text x="${x}" y="${topH - 10}" fill="#475569" text-anchor="middle">${t}</text>`;
       }
+      svg += `<line x1="${labelW + valW}" y1="${topH}" x2="${labelW + valW}" y2="${totalH}" stroke="#2563eb" stroke-width="1.2" />`;
 
       signals.forEach((sig, idx) => {
         const yTop = topH + idx * rowH;
@@ -293,15 +556,14 @@
         const yHigh = yTop + 6;
         const yLow = yTop + rowH - 6;
 
-        // Row background & separator
-        svg += `<rect x="0" y="${yTop}" width="${totalW}" height="${rowH}" fill="${idx % 2 === 0 ? '#0f172a' : '#020617'}" />`;
-        svg += `<line x1="0" y1="${yTop + rowH}" x2="${totalW}" y2="${yTop + rowH}" stroke="#1e293b" stroke-width="0.5" />`;
+        svg += `<rect x="0" y="${yTop}" width="${totalW}" height="${rowH}" fill="${idx % 2 === 0 ? '#f8fafc' : '#ffffff'}" />`;
+        svg += `<line x1="0" y1="${yTop + rowH}" x2="${totalW}" y2="${yTop + rowH}" stroke="#e2e8f0" stroke-width="1" />`;
+        svg += `<text x="8" y="${yMid + 4}" fill="#0f172a" font-weight="600">${escapeHtml(sig.name)}</text>`;
+        svg += `<text id="wval_${idx}" x="${labelW + valW - 8}" y="${yMid + 4}" fill="#1d4ed8" font-weight="600" text-anchor="end">-</text>`;
 
-        // Signal label
-        svg += `<text x="8" y="${yMid + 4}" fill="#e2e8f0">${sig.name}</text>`;
-        svg += `<text id="wval_${idx}" x="${labelW + valW - 8}" y="${yMid + 4}" fill="#38bdf8" text-anchor="end">-</text>`;
+        const trans = Array.isArray(sig.transitions) ? sig.transitions : [];
+        if (trans.length === 0) return;
 
-        const trans = sig.transitions;
         if (sig.width === 1) {
           let d = "";
           let prevY = yLow;
@@ -316,7 +578,7 @@
             prevY = y;
           });
           d += ` L ${labelW + valW + plotW} ${prevY}`;
-          svg += `<path d="${d}" fill="none" stroke="#22c55e" stroke-width="1.6" />`;
+          svg += `<path d="${d}" fill="none" stroke="#0f172a" stroke-width="1.8" />`;
         } else {
           for (let k = 0; k < trans.length; k++) {
             const t0 = trans[k][0];
@@ -328,60 +590,153 @@
             if (w < 1) continue;
             const slant = Math.min(4, w / 3);
             const pts = `${x0},${yMid} ${x0 + slant},${yHigh} ${x1 - slant},${yHigh} ${x1},${yMid} ${x1 - slant},${yLow} ${x0 + slant},${yLow}`;
-            const color = /[xz]/i.test(val) ? "#ef4444" : "#38bdf8";
-            svg += `<polygon points="${pts}" fill="rgba(56,189,248,0.08)" stroke="${color}" stroke-width="1.2" />`;
+            const isUnknown = /[xz]/i.test(val);
+            const color = isUnknown ? "#dc2626" : "#0369a1";
+            const fill = isUnknown ? "rgba(220,38,38,0.08)" : "rgba(14,165,233,0.10)";
+            svg += `<polygon points="${pts}" fill="${fill}" stroke="${color}" stroke-width="1.3" />`;
             if (w > 26) {
-              svg += `<text x="${(x0 + x1) / 2}" y="${yMid + 4}" fill="#e0f2fe" text-anchor="middle">${binToHex(val)}</text>`;
+              svg += `<text x="${Math.round((x0 + x1) / 2)}" y="${Math.round(yMid + 4)}" fill="#0f172a" font-weight="600" text-anchor="middle">${escapeHtml(binToHex(val))}</text>`;
             }
           }
         }
       });
 
-      svg += `<line id="waveCursor" x1="-10" y1="${topH}" x2="-10" y2="${totalH}" stroke="#f59e0b" stroke-width="1" stroke-dasharray="3,3" />`;
+      svg += `<line id="waveCursor" x1="-10" y1="${topH}" x2="-10" y2="${totalH}" stroke="#ea580c" stroke-width="1.3" stroke-dasharray="3,3" />`;
       svg += `</svg>`;
 
       container.innerHTML = `
-        <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
-          <span>Timescale: <strong class="text-slate-200">${wf.timescale}</strong> | End: <strong class="text-slate-200">${endTime}</strong> | Signals: <strong class="text-slate-200">${signals.length}</strong></span>
-          <span id="waveCursorTime" class="text-amber-300 font-mono">Hover để xem giá trị tại thời điểm t</span>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 mb-2">
+          <span>Timescale: <strong class="text-slate-900">${escapeHtml(wf.timescale || "1ns")}</strong> | End: <strong class="text-slate-900">${endTime}</strong> | Signals: <strong class="text-slate-900">${signals.length}</strong></span>
+          <span id="waveCursorTime" class="text-orange-600 font-semibold font-mono">Hover để xem giá trị tại thời điểm t</span>
         </div>
-        <div class="overflow-auto">${svg}</div>
+        <div class="overflow-auto border border-slate-200 rounded">${svg}</div>
       `;
 
       const waveSvg = document.getElementById("waveSvg");
       const cursorLine = document.getElementById("waveCursor");
       const cursorLabel = document.getElementById("waveCursorTime");
+      if (!waveSvg) return;
+
       waveSvg.addEventListener("mousemove", (e) => {
         const rect = waveSvg.getBoundingClientRect();
-        const mx = e.clientX - rect.left;
+        if (!rect.width) return;
+        const mx = ((e.clientX - rect.left) / rect.width) * totalW;
         const plotStart = labelW + valW;
         if (mx < plotStart || mx > plotStart + plotW) return;
         const t = Math.round(((mx - plotStart) / plotW) * endTime);
-        cursorLine.setAttribute("x1", mx);
-        cursorLine.setAttribute("x2", mx);
-        cursorLabel.textContent = `t = ${t} (${wf.timescale})`;
+        cursorLine.setAttribute("x1", mx.toFixed(1));
+        cursorLine.setAttribute("x2", mx.toFixed(1));
+        cursorLabel.textContent = `t = ${t} (${wf.timescale || "1ns"})`;
         signals.forEach((sig, idx) => {
           const val = valueAtTime(sig.transitions, t);
           const el = document.getElementById(`wval_${idx}`);
           if (el) el.textContent = sig.width === 1 ? val : binToHex(val);
         });
       });
+
+      waveSvg.addEventListener("mouseleave", () => {
+        cursorLine.setAttribute("x1", "-10");
+        cursorLine.setAttribute("x2", "-10");
+        cursorLabel.textContent = "Hover để xem giá trị tại thời điểm t";
+      });
     }
 
-    function copyCode() {
+    async function copyCode() {
       const id = activeCodeTab === "rtl" ? "code_rtl" : (activeCodeTab === "tb" ? "code_tb" : "panel_log");
-      navigator.clipboard.writeText(document.getElementById(id).textContent || "");
+      const text = document.getElementById(id).textContent || "";
+      const btn = document.getElementById("copyBtn");
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+        if (btn) {
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+        }
+      } catch (e) {
+        console.error("Copy failed:", e);
+      }
+    }
+
+    function stopPolling() {
+      pollActive = false;
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function setRunButtonState(running) {
+      const btn = document.getElementById("runBtn");
+      const txt = document.getElementById("runBtnText");
+      btn.disabled = running;
+      txt.textContent = running ? "RUNNING..." : "RUN";
+    }
+
+    function resetJobOutputs() {
+      svgScale = 1.0;
+      waveZoom = 1.0;
+      lastWaveformData = null;
+      lastRtlCode = "";
+      lastTbCode = "";
+      lastSimLog = "";
+
+      document.getElementById("rejectAlert").classList.add("hidden");
+      document.getElementById("rejectAlert").textContent = "";
+      document.getElementById("simBadge").classList.add("hidden");
+      ["dlAll", "dlVerilog", "dlSvg", "dlBdf", "dlVcd"].forEach(id => {
+        const a = document.getElementById(id);
+        a.classList.add("hidden");
+        a.href = "#";
+      });
+
+      const steps = [
+        "Task_AnalyzeSpec",
+        "Task_GenerateVerilog",
+        "Task_VerifyEDA",
+        "Task_ReflectionRepair",
+        "Task_GenerateDiagrams"
+      ];
+      steps.forEach(s => {
+        document.getElementById(`step_${s}`).className = "step-card rounded-xl p-2.5 text-center";
+      });
+
+      document.getElementById("statusText").textContent = "Đang khởi tạo...";
+      document.getElementById("diagram_svg").innerHTML = `<span class="text-slate-500 text-sm">Đang chạy Camunda Workflow và tổng hợp sơ đồ...</span>`;
+      document.getElementById("diagram_block").innerHTML = `<span class="text-slate-500 text-sm">Đang chờ sinh sơ đồ khối...</span>`;
+      document.getElementById("diagram_fsm").innerHTML = `<span class="text-slate-500 text-sm">Đang chờ phân tích FSM...</span>`;
+      document.getElementById("diagram_wave").innerHTML = `<div class="text-slate-500 text-sm p-4">Đang chờ dữ liệu mô phỏng (.vcd)...</div>`;
+
+      const rtlEl = document.getElementById("code_rtl");
+      rtlEl.textContent = "// Đang sinh Verilog RTL...";
+      delete rtlEl.dataset.highlighted;
+      const tbEl = document.getElementById("code_tb");
+      tbEl.textContent = "// Đang sinh TestBench...";
+      delete tbEl.dataset.highlighted;
+      document.getElementById("panel_log").textContent = "";
     }
 
     async function startGeneration() {
       const prompt = document.getElementById("promptInput").value.trim();
-      if (!prompt) return alert("Vui lòng nhập prompt mô tả mạch số!");
+      if (!prompt) {
+        alert("Vui lòng nhập prompt mô tả mạch số!");
+        return;
+      }
 
-      const btn = document.getElementById("runBtn");
-      btn.disabled = true;
+      stopPolling();
+      const myRunSeq = ++activeRunSeq;
+      setRunButtonState(true);
       document.getElementById("pipelineSection").classList.remove("hidden");
-      document.getElementById("rejectAlert").classList.add("hidden");
-      document.getElementById("simBadge").classList.add("hidden");
+      resetJobOutputs();
 
       try {
         const res = await fetch("/api/generate", {
@@ -393,43 +748,56 @@
           })
         });
         const data = await res.json();
+        if (myRunSeq !== activeRunSeq) return;
+
         if (!res.ok) {
           alert(data.detail || "Lỗi khởi tạo Camunda Process");
-          btn.disabled = false;
+          setRunButtonState(false);
           return;
         }
         currentJobId = data.job_id;
         document.getElementById("processKeyBadge").textContent = `Instance #${data.process_instance_key}`;
-        if (pollTimer) clearInterval(pollTimer);
-        pollTimer = setInterval(pollStatus, 1000);
-        pollStatus();
+        pollActive = true;
+        pollStatus(myRunSeq);
       } catch (e) {
+        if (myRunSeq !== activeRunSeq) return;
         alert("Không thể kết nối Backend: " + e);
-        btn.disabled = false;
+        setRunButtonState(false);
       }
     }
 
     async function renderMermaid(containerId, code, emptyMsg) {
       const el = document.getElementById(containerId);
       if (!code) {
-        el.innerHTML = `<span class="text-slate-500 text-sm">${emptyMsg}</span>`;
+        el.innerHTML = `<span class="text-slate-500 text-sm">${escapeHtml(emptyMsg)}</span>`;
         return;
       }
       try {
         const uid = "mmd_" + containerId + "_" + Date.now();
         const { svg } = await mermaid.render(uid, code);
         el.innerHTML = svg;
+        const tabKey = containerId === "diagram_block" ? "block" : "fsm";
+        fitSvgToContainer(tabKey);
       } catch (err) {
-        el.innerHTML = `<pre class="text-xs text-red-600 p-2">${code}</pre>`;
+        el.innerHTML = `<pre class="text-xs text-red-600 p-2 whitespace-pre-wrap">${escapeHtml(code)}</pre>`;
       }
     }
 
-    async function pollStatus() {
-      if (!currentJobId) return;
+    function scheduleNextPoll(runSeq) {
+      if (!pollActive || runSeq !== activeRunSeq) return;
+      pollTimer = setTimeout(() => pollStatus(runSeq), 1000);
+    }
+
+    async function pollStatus(runSeq = activeRunSeq) {
+      if (!pollActive || !currentJobId || runSeq !== activeRunSeq) return;
       try {
         const res = await fetch(`/api/status/${currentJobId}`);
-        if (!res.ok) return;
+        if (!res.ok) {
+          scheduleNextPoll(runSeq);
+          return;
+        }
         const job = await res.json();
+        if (!pollActive || runSeq !== activeRunSeq) return;
 
         document.getElementById("statusText").textContent = job.step_label || job.status;
 
@@ -443,7 +811,7 @@
         const history = job.steps_history || [];
         steps.forEach(s => {
           const el = document.getElementById(`step_${s}`);
-          el.className = "border border-slate-800 rounded-lg p-2.5 text-center text-slate-400";
+          el.className = "step-card rounded-xl p-2.5 text-center";
           if (job.rejected && s === "Task_AnalyzeSpec") {
             el.classList.add("step-reject");
           } else if (job.current_step === s && job.status === "running") {
@@ -453,65 +821,82 @@
           }
         });
 
-        if (job.verilog_code) {
+        if (job.verilog_code && job.verilog_code !== lastRtlCode) {
+          lastRtlCode = job.verilog_code;
           const rtlEl = document.getElementById("code_rtl");
           rtlEl.textContent = job.verilog_code;
           delete rtlEl.dataset.highlighted;
           hljs.highlightElement(rtlEl);
         }
-        if (job.testbench_code) {
+        if (job.testbench_code && job.testbench_code !== lastTbCode) {
+          lastTbCode = job.testbench_code;
           const tbEl = document.getElementById("code_tb");
           tbEl.textContent = job.testbench_code;
           delete tbEl.dataset.highlighted;
           hljs.highlightElement(tbEl);
         }
-        if (job.sim_log) {
+        if (job.sim_log && job.sim_log !== lastSimLog) {
+          lastSimLog = job.sim_log;
           document.getElementById("panel_log").textContent = job.sim_log;
         }
 
-        if (job.rejected) {
-          clearInterval(pollTimer);
-          document.getElementById("runBtn").disabled = false;
+        if (job.rejected || job.status === "rejected") {
+          stopPolling();
+          setRunButtonState(false);
           const rej = document.getElementById("rejectAlert");
-          rej.textContent = `Domain Guard từ chối (${job.category}): ${job.rejected_reason}`;
+          rej.textContent = `Domain Guard từ chối (${job.category || "UNSUPPORTED"}): ${job.rejected_reason || job.step_label || "Spec không hợp lệ"}`;
           rej.classList.remove("hidden");
           return;
         }
 
         if (job.status === "completed" || job.status === "completed_with_warnings" || job.status === "error") {
-          clearInterval(pollTimer);
-          document.getElementById("runBtn").disabled = false;
+          stopPolling();
+          setRunButtonState(false);
+
+          if (job.status === "error") {
+            const rej = document.getElementById("rejectAlert");
+            rej.textContent = `Lỗi thực thi: ${job.step_label || "Pipeline error"}`;
+            rej.classList.remove("hidden");
+          }
 
           const simBadge = document.getElementById("simBadge");
           simBadge.classList.remove("hidden");
           if (job.passed) {
-            simBadge.className = "px-2 py-0.5 rounded font-semibold bg-emerald-900 text-emerald-200";
+            simBadge.className = "px-2.5 py-1 rounded-full font-bold bg-emerald-600 text-white";
             simBadge.textContent = `PASS (${job.retry_count || 0} retry)`;
           } else {
-            simBadge.className = "px-2 py-0.5 rounded font-semibold bg-amber-900 text-amber-200";
-            simBadge.textContent = `CHECK LOG`;
+            simBadge.className = "px-2.5 py-1 rounded-full font-bold bg-amber-500 text-[#0F2444]";
+            simBadge.textContent = `FAIL / CHECK LOG`;
           }
 
           if (job.logic_svg) {
             document.getElementById("diagram_svg").innerHTML = job.logic_svg;
-            resetZoom();
+            svgScale = 1.0;
+            fitSvgToContainer("svg");
             const dlSvg = document.getElementById("dlSvg");
             dlSvg.href = `/api/download/${currentJobId}/svg`;
             dlSvg.classList.remove("hidden");
           } else {
             document.getElementById("diagram_svg").innerHTML =
-              `<span class="text-amber-700 text-sm p-4">${job.logic_svg_error || "Không tạo được SVG Yosys."}</span>`;
+              `<span class="text-amber-700 text-sm p-4">${escapeHtml(job.logic_svg_error || "Không tạo được SVG Yosys.")}</span>`;
           }
 
           await renderMermaid("diagram_block", job.mermaid_block, "Chưa có sơ đồ khối.");
+          if (runSeq !== activeRunSeq) return;
           await renderMermaid("diagram_fsm", job.mermaid_fsm, "Mạch này không sử dụng cấu trúc FSM (case state).");
+          if (runSeq !== activeRunSeq) return;
           lastWaveformData = job.waveform_data || null;
           renderWaveform(lastWaveformData);
 
-          const dlV = document.getElementById("dlVerilog");
-          dlV.href = `/api/download/${currentJobId}/verilog`;
-          dlV.classList.remove("hidden");
+          if (job.verilog_code) {
+            const dlAll = document.getElementById("dlAll");
+          dlAll.href = `/api/download/${currentJobId}/all`;
+          dlAll.classList.remove("hidden");
 
+          const dlV = document.getElementById("dlVerilog");
+            dlV.href = `/api/download/${currentJobId}/verilog`;
+            dlV.classList.remove("hidden");
+          }
           if (job.bdf_path) {
             const dlBdf = document.getElementById("dlBdf");
             dlBdf.href = `/api/download/${currentJobId}/bdf`;
@@ -522,11 +907,21 @@
             dlVcd.href = `/api/download/${currentJobId}/vcd`;
             dlVcd.classList.remove("hidden");
           }
+          return;
         }
+
+        scheduleNextPoll(runSeq);
       } catch (e) {
         console.error(e);
+        scheduleNextPoll(runSeq);
       }
     }
+
+    window.addEventListener("resize", () => {
+      if (activeDiagramTab !== "wave") {
+        fitSvgToContainer(activeDiagramTab);
+      }
+    });
 
     checkHealth();
     setInterval(checkHealth, 10000);
