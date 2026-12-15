@@ -256,6 +256,50 @@ def canonical_protocol_anchors() -> list[dict]:
             ),
         },
         {
+            "id": "vdb_core_button_debouncer_pulse",
+            "name": "button_debouncer_pulse",
+            "source": "VerilogDB Curated Core",
+            "category": "Clock & Timing",
+            "spec": (
+                "Mạch khử rung nút bấm (Button Debouncer) đồng bộ tại cạnh lên clk, reset đồng bộ rst=1 đưa bộ đếm về 0, "
+                "btn_clean=0 và btn_pressed_pulse=0. Lấy mẫu trực tiếp btn_in với ngưỡng 4 chu kỳ liên tiếp (cnt == 2'd3); "
+                "chỉ cập nhật btn_clean <= btn_in khi ổn định đủ 4 chu kỳ, đồng thời phát xung btn_pressed_pulse=1 trong đúng 1 chu kỳ clk "
+                "ngay tại cạnh lên mà btn_clean chuyển từ 0 lên 1 (mặc định gán btn_pressed_pulse <= 1'b0 ở đầu nhánh else)."
+            ),
+            "golden_rtl": (
+                "module button_debouncer_pulse(\n"
+                "    input wire clk,\n"
+                "    input wire rst,\n"
+                "    input wire btn_in,\n"
+                "    output reg btn_clean,\n"
+                "    output reg btn_pressed_pulse\n"
+                ");\n"
+                "    reg [1:0] cnt;\n"
+                "    always @(posedge clk) begin\n"
+                "        if (rst) begin\n"
+                "            cnt <= 2'd0;\n"
+                "            btn_clean <= 1'b0;\n"
+                "            btn_pressed_pulse <= 1'b0;\n"
+                "        end else begin\n"
+                "            btn_pressed_pulse <= 1'b0;\n"
+                "            if (btn_in != btn_clean) begin\n"
+                "                if (cnt == 2'd3) begin\n"
+                "                    btn_clean <= btn_in;\n"
+                "                    cnt <= 2'd0;\n"
+                "                    if (btn_in == 1'b1 && btn_clean == 1'b0)\n"
+                "                        btn_pressed_pulse <= 1'b1;\n"
+                "                end else begin\n"
+                "                    cnt <= cnt + 2'd1;\n"
+                "                end\n"
+                "            end else begin\n"
+                "                cnt <= 2'd0;\n"
+                "            end\n"
+                "        end\n"
+                "    end\n"
+                "endmodule\n"
+            ),
+        },
+        {
             "id": "vdb_core_traffic_light_sync",
             "name": "traffic_light_sync",
             "source": "VerilogDB Curated Core",
@@ -309,6 +353,53 @@ def canonical_protocol_anchors() -> list[dict]:
                 "                    state <= S_XANH;\n"
                 "                    cnt   <= 4'd0;\n"
                 "                end\n"
+                "            endcase\n"
+                "        end\n"
+                "    end\n"
+                "endmodule\n"
+            ),
+        },
+        {
+            "id": "vdb_core_digital_lock_4digit",
+            "name": "digital_lock_4digit",
+            "source": "VerilogDB Curated Core",
+            "category": "Control / FSM",
+            "spec": (
+                "FSM khóa cửa mật khẩu 4 chữ số đồng bộ tại cạnh lên clk, reset đồng bộ rst=1 đưa về trạng thái khóa (unlock=0). "
+                "Ngõ vào clk, rst, key_valid (1 bit), key_in (4 bit); ngõ ra unlock (1 bit). Dùng thanh ghi 3 bit cho 5 trạng thái "
+                "và một khối always @(posedge clk) duy nhất; khi nhận đủ 4 chữ số mật khẩu liên tiếp thì bật và giữ unlock=1 tới khi rst=1."
+            ),
+            "golden_rtl": (
+                "module digital_lock_4digit(\n"
+                "    input wire clk,\n"
+                "    input wire rst,\n"
+                "    input wire key_valid,\n"
+                "    input wire [3:0] key_in,\n"
+                "    output reg unlock\n"
+                ");\n"
+                "    localparam [2:0] S0 = 3'd0, S1 = 3'd1, S2 = 3'd2, S3 = 3'd3, S_UNLOCK = 3'd4;\n"
+                "    reg [2:0] state;\n"
+                "    always @(posedge clk) begin\n"
+                "        if (rst) begin\n"
+                "            state  <= S0;\n"
+                "            unlock <= 1'b0;\n"
+                "        end else if (state == S_UNLOCK) begin\n"
+                "            state  <= S_UNLOCK;\n"
+                "            unlock <= 1'b1;\n"
+                "        end else if (key_valid) begin\n"
+                "            case (state)\n"
+                "                S0: state <= (key_in == 4'd1) ? S1 : S0;\n"
+                "                S1: state <= (key_in == 4'd2) ? S2 : S0;\n"
+                "                S2: state <= (key_in == 4'd3) ? S3 : S0;\n"
+                "                S3: begin\n"
+                "                    if (key_in == 4'd4) begin\n"
+                "                        state  <= S_UNLOCK;\n"
+                "                        unlock <= 1'b1;\n"
+                "                    end else begin\n"
+                "                        state <= S0;\n"
+                "                    end\n"
+                "                end\n"
+                "                default: state <= S0;\n"
                 "            endcase\n"
                 "        end\n"
                 "    end\n"

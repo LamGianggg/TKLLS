@@ -376,6 +376,86 @@ class VerilogLinter:
                     if not re.search(r"\b" + re.escape(c["name"]) + r"\b", ThanSauHeader):
                         CanhBao.append(f"Unused/dangling input port '{c['name']}' is never read in module body.")
 
+        # 3.7. Phát hiện đa nguồn lái (nhiều khối always cùng gán một tín hiệu -> Quartus Error 10028)
+        AlwaysBodies = []
+        for m_alw in re.finditer(r"\balways\s*@\s*\([^()]*\)", MaSach):
+            pos = m_alw.end()
+            while pos < len(MaSach) and MaSach[pos].isspace():
+                pos += 1
+            if MaSach.startswith("begin", pos) and (pos + 5 >= len(MaSach) or not (MaSach[pos + 5].isalnum() or MaSach[pos + 5] == "_")):
+                depth = 0
+                cur = pos
+                end_pos = len(MaSach)
+                for tok_m in re.finditer(r"\b(begin|end)\b", MaSach[pos:]):
+                    depth += 1 if tok_m.group(1) == "begin" else -1
+                    if depth == 0:
+                        end_pos = pos + tok_m.end()
+                        break
+                AlwaysBodies.append(MaSach[pos:end_pos])
+            else:
+                semi = MaSach.find(";", pos)
+                if semi != -1:
+                    AlwaysBodies.append(MaSach[pos : semi + 1])
+
+        DriverCount: dict[str, int] = {}
+        LoopVars = set(re.findall(r"\binteger\s+([A-Za-z_][A-Za-z0-9_]*)", MaSach))
+        for body in AlwaysBodies:
+            body_nofor = re.sub(r"\bfor\s*\([^)]*\)", "", body)
+            targets = {
+                m_lhs.group(1)
+                for m_lhs in re.finditer(r"(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\])?\s*(?:<=|(?<![<>!=])=(?!=))", body_nofor)
+                if m_lhs.group(1) not in LoopVars and m_lhs.group(1) not in {"parameter", "localparam", "integer", "reg", "wire"}
+            }
+            for sig_t in targets:
+                DriverCount[sig_t] = DriverCount.get(sig_t, 0) + 1
+        for sig_t, cnt_d in DriverCount.items():
+            if cnt_d >= 2:
+                DanhSachLoi.append(
+                    f"Multiple always blocks ({cnt_d}) drive the same signal '{sig_t}' (Quartus Error 10028). "
+                    f"Consolidate all assignments to '{sig_t}' into a single always block."
+                )
+
+        # 3.8. Phát hiện trùng mã trạng thái FSM trong cùng khai báo parameter/localparam (VD: WAITING_3 = 2'b11, UNLOCKED = 2'b11)
+        def _parse_v_const(val_s: str) -> int | None:
+            vs = val_s.strip().replace("_", "")
+            mb = re.fullmatch(r"(?:\d+)?'[bB]([01]+)", vs)
+            if mb:
+                return int(mb.group(1), 2)
+            md = re.fullmatch(r"(?:\d+)?'[dD](\d+)", vs)
+            if md:
+                return int(md.group(1), 10)
+            mh = re.fullmatch(r"(?:\d+)?'[hH]([0-9a-fA-F]+)", vs)
+            if mh:
+                return int(mh.group(1), 16)
+            if vs.isdigit():
+                return int(vs, 10)
+            return None
+
+        for p_decl in re.finditer(r"\b(?:localparam|parameter)\b(?:\s+\[[^\]]+\])?\s+([^;]+);", MaSach):
+            items_p = re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^,;]+)", p_decl.group(1))
+            if len(items_p) >= 3:
+                seen_codes: dict[int, str] = {}
+                for nm_p, val_p in items_p:
+                    iv = _parse_v_const(val_p)
+                    if iv is not None:
+                        if iv in seen_codes:
+                            DanhSachLoi.append(
+                                f"Duplicate FSM state encoding value {iv} shared by '{seen_codes[iv]}' and '{nm_p}'! "
+                                f"Widen state register and assign unique state values."
+                            )
+                        else:
+                            seen_codes[iv] = nm_p
+
+        # 3.9. Phát hiện hằng nhị phân tràn độ rộng bit (VD: 2'b100 bị cắt cụt về 2'b00!)
+        for mb_ov in re.finditer(r"\b(\d+)'[bB]([01_]+)\b", MaSach):
+            bw = int(mb_ov.group(1))
+            raw_b = mb_ov.group(2).replace("_", "")
+            if bw >= 1 and int(raw_b, 2) >= (1 << bw):
+                DanhSachLoi.append(
+                    f"Sized binary literal {bw}'b{raw_b} overflows {bw}-bit width and truncates! "
+                    f"Widen the register and literal to at least {int(raw_b, 2).bit_length()} bits."
+                )
+
         # 4. Kiểm tra khớp kiểu reset với Contract (nếu có)
         if isinstance(contract, dict):
             SyncRst = contract.get("synchronous_reset")

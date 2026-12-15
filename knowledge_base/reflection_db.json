@@ -46,5 +46,23 @@
     "pattern": "Timing constraint failed|Slack\\s*:\\s*-",
     "diagnosis": "Critical combinational path delay exceeded the clock period on Cyclone II.",
     "remedy": "Simplify deep combinational chains (avoid division/modulo by non-powers-of-2 or wide cascaded comparators) while preserving cycle-accurate interface behavior."
+  },
+  {
+    "error_type": "multi_driver_net",
+    "pattern": "Multiple always blocks|Error \\(10028\\)|multiple constant drivers",
+    "diagnosis": "Two or more always blocks assign to the same register, which is illegal in synthesizable Verilog for Quartus II.",
+    "remedy": "Consolidate all updates to each output/state register inside ONE single 'always @(posedge clk)' block."
+  },
+  {
+    "error_type": "fsm_state_width_or_duplicate",
+    "pattern": "Duplicate FSM state encoding|Extra digits given for sized binary constant|overflows \\d+-bit width",
+    "diagnosis": "The state register is too narrow for the number of FSM states (e.g. 5 states need 3 bits [2:0], not 2 bits [1:0]), causing state truncation or duplicate state codes.",
+    "remedy": "Use ceil(log2(num_states)) bits for 'state' and 'localparam' (e.g. reg [2:0] state for 5..8 states) with unique encodings 3'd0, 3'd1, 3'd2, 3'd3, 3'd4."
+  },
+  {
+    "error_type": "one_cycle_pulse_or_extra_sync_latency",
+    "pattern": "btn_pressed_pulse|pulse|debounc|expected.*got",
+    "diagnosis": "Either a 1-cycle pulse output was driven by a level condition (staying high across multiple counting cycles instead of pulsing 1'b1 ONLY when output transitions 0->1), or unrequested sync_0/sync_1 flip-flops shifted the required stability cycle count.",
+    "remedy": "Initialize the 1-cycle pulse output to 1'b0 at the top of the 'else' branch in 'always @(posedge clk)' and set it to 1'b1 ONLY inside the exact terminal count transition branch (e.g. cnt == 2'd3 && btn_in == 1'b1 && btn_clean == 1'b0); do NOT insert extra sync_0/sync_1 stages when direct cycle-accurate sampling is specified."
   }
 ]

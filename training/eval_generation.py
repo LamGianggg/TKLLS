@@ -8,7 +8,7 @@ import sys
 from build_corpus import HERE, OPS, bench
 
 sys.path.insert(0, str(HERE.parent / "agent"))
-from local_api import checkpoint_path, serve
+from local_api import checkpoint_path, default_adapter_for, is_large_model, serve
 from model_flow import INSTRUCTION, extract_rtl, make_prompt, retrieve, simulate, write_json
 
 
@@ -57,9 +57,12 @@ def evaluate(adapter, out, rag):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--adapter", type=Path, default=HERE / "artifacts/rtl-output-lora.gguf")
+    parser.add_argument("--adapter", type=Path, default=None)
     parser.add_argument("--rag", action="store_true", help="Retrieve RTL examples as in design mode")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    out = args.out or HERE / "artifacts" / ("generation-rag" if args.rag else "generation")
-    evaluate(args.adapter, out, args.rag)
+    cp = checkpoint_path()
+    adapter = args.adapter if args.adapter is not None else default_adapter_for(cp)
+    prefix = "generation-14b" if is_large_model(cp) else "generation"
+    out = args.out or HERE / "artifacts" / (f"{prefix}-rag" if args.rag else prefix)
+    evaluate(adapter, out, args.rag)

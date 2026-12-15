@@ -345,7 +345,7 @@ def reconcile_combinational_oracle(c: dict, request_text: str = "") -> bool:
     inputs = c.get("inputs") or {}
     outputs = c.get("outputs") or {}
     cases = c.get("cases")
-    if not isinstance(inputs, dict) or not isinstance(outputs, dict) or not isinstance(cases, list) or not cases:
+    if not isinstance(inputs, dict) or not isinstance(outputs, dict) or not isinstance(cases, list):
         return False
 
     oracle = c.get("oracle")
@@ -474,11 +474,11 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
     if not isinstance(inputs, dict) or not isinstance(outputs, dict) or not clk_name:
         return False
 
-    raw_text = f"{request_text}\n{c.get('behavior', '')}"
+    raw_text = f"{c.get('top', '')}\n{request_text}\n{c.get('behavior', '')}"
     norm_text = remove_vietnamese_accents(raw_text).lower()
     drives = [k for k in inputs if k != clk_name]
 
-    # Check if existing cases are degenerate (every output stays 0 across all steps)
+    # Check if existing cases are empty or degenerate (every output stays 0 across all steps)
     all_zero_outputs = (
         isinstance(cases, list)
         and len(cases) >= 2
@@ -489,6 +489,11 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             for cs in cases
         )
     )
+    needs_cases = (not isinstance(cases, list)) or (len(cases) == 0) or all_zero_outputs
+    async_rst_cfg = c.get("asynchronous_reset") if isinstance(c.get("asynchronous_reset"), dict) else None
+    any_rst = rst_name or (async_rst_cfg.get("name") if async_rst_cfg else None)
+    rst_active = (0 if async_rst_cfg.get("edge") == "negedge" else 1) if (not rst_name and async_rst_cfg) else 1
+    rst_idle = 1 - rst_active
 
     # 1. Vending Machine FSM pattern (2-bit coin input + dispense [& optional change] outputs)
     coin_ports = [p for p in drives if p != rst_name and inputs.get(p) == 2]
@@ -590,22 +595,83 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
         )
         return True
 
-    # 2. Sequence Detector Moore FSM pattern when cases are degenerate
-    pat_m = re.search(r"chuoi(?:\s+bit)?(?:\s+noi tiep)?\s+([01]{3,8})|sequence\s+([01]{3,8})", norm_text)
-    din_ports = [p for p in drives if p != rst_name and inputs.get(p) == 1]
-    if all_zero_outputs and rst_name and pat_m and len(din_ports) == 1 and len(outputs) == 1:
+    # 2. Sequence Detector Moore FSM pattern (1-output or 2-output with state_out, overlapping or non-overlapping)
+    pat_m = re.search(r"chuoi(?:\s+bit)?(?:\s+noi tiep)?\s+['\"]?([01]{3,8})['\"]?|sequence\s+['\"]?([01]{3,8})['\"]?", norm_text)
+    din_ports = [p for p in drives if p != any_rst and inputs.get(p) == 1]
+    if any_rst in drives and pat_m and len(din_ports) == 1:
         bits = pat_m.group(1) or pat_m.group(2)
+        L = len(bits)
         din_p = din_ports[0]
-        out_p = next(iter(outputs))
-        stream = [int(ch) for ch in (bits + bits[-2:] + "0" + bits)]
-        rebuilt = [{"in": {rst_name: 1, din_p: 0}, "out": {out_p: 0}}]
-        hist = ""
-        for b in stream[:18]:
-            hist += str(b)
-            exp = int(hist.endswith(bits))
-            rebuilt.append({"in": {rst_name: 0, din_p: b}, "out": {out_p: exp}})
-        c["cases"] = rebuilt
-        return True
+        non_overlap = bool(re.search(r"non[- ]?overlapping|khong chong lap", norm_text))
+
+        def _next_moore_state(st_cur: int, b_ch: str) -> int:
+            if st_cur == L and non_overlap:
+                return 0
+            cand = bits[:st_cur] + b_ch
+            for k in range(min(L, len(cand)), -1, -1):
+                if cand.endswith(bits[:k]):
+                    return k
+            return 0
+
+        if len(outputs) == 1 and list(outputs.values()) == [1]:
+            out_p = next(iter(outputs))
+            if not non_overlap:
+                stream = [int(ch) for ch in (bits + bits[-2:] + "0" + bits)]
+                rebuilt = [{"in": {any_rst: rst_active, din_p: 0}, "out": {out_p: 0}}]
+                hist = ""
+                for b in stream[:18]:
+                    hist += str(b)
+                    exp = int(hist.endswith(bits))
+                    rebuilt.append({"in": {any_rst: rst_idle, din_p: b}, "out": {out_p: exp}})
+            else:
+                stream_str = (bits + "0" + bits[:1] + bits[:1] + "00" + bits + "1" + bits + "0")[:18]
+                rebuilt = [{"in": {any_rst: rst_active, din_p: 0}, "out": {out_p: 0}}]
+                st = 0
+                for ch in stream_str:
+                    st = _next_moore_state(st, ch)
+                    rebuilt.append({"in": {any_rst: rst_idle, din_p: int(ch)}, "out": {out_p: int(st == L)}})
+                trans = ", ".join(
+                    f"S{s}:({din_p}=0->S{_next_moore_state(s, '0')},{din_p}=1->S{_next_moore_state(s, '1')})"
+                    for s in range(L + 1)
+                )
+                sw_min = max(1, L.bit_length())
+                c["behavior"] = (
+                    f"FSM Moore khong chong lap (non-overlapping) phat hien chuoi '{bits}' tai canh {c['clock']['edge']} {clk_name}: "
+                    f"dung {L + 1} trang thai reg [{sw_min - 1}:0] state (S0..S{L}), "
+                    f"khi {any_rst}={rst_active} thi state<=S0; assign {out_p}=(state==S{L}). "
+                    f"Bang chuyen trang thai: {trans}."
+                )
+            c["cases"] = rebuilt
+            return True
+
+        if len(outputs) == 2:
+            det_cands = [p for p in outputs if outputs.get(p) == 1 and re.search(r"detect|match|found|hit|valid|out|y", p, re.I)]
+            state_cands = [p for p in outputs if p not in det_cands and outputs.get(p, 0) >= 2 and re.search(r"state", p, re.I)]
+            if len(det_cands) == 1 and len(state_cands) == 1 and (1 << outputs[state_cands[0]]) > L:
+                det_p = det_cands[0]
+                state_p = state_cands[0]
+                sw = outputs[state_p]
+                stream_str = (bits + "0" + bits[:1] + bits[:1] + "00" + bits + "1" + bits + "0")[:18]
+                rebuilt = [{"in": {any_rst: rst_active, din_p: 0}, "out": {det_p: 0, state_p: 0}}]
+                st = 0
+                for ch in stream_str:
+                    st = _next_moore_state(st, ch)
+                    rebuilt.append({"in": {any_rst: rst_idle, din_p: int(ch)}, "out": {det_p: int(st == L), state_p: st}})
+                enc_str = ", ".join(f"S{s}={sw}'d{s}" for s in range(L + 1))
+                trans = ", ".join(
+                    f"S{s}:({din_p}=0->S{_next_moore_state(s, '0')},{din_p}=1->S{_next_moore_state(s, '1')})"
+                    for s in range(L + 1)
+                )
+                mode_lbl = "khong chong lap (non-overlapping)" if non_overlap else "chong lap (overlapping)"
+                c["cases"] = rebuilt
+                c["behavior"] = (
+                    f"FSM Moore {mode_lbl} phat hien chuoi '{bits}' tai canh {c['clock']['edge']} {clk_name}: "
+                    f"dung localparam [{sw - 1}:0] {enc_str}; "
+                    f"khi {any_rst}={rst_active} thi state<=S0; "
+                    f"ngo ra to hop assign {state_p}=state; assign {det_p}=(state==S{L}); (khong tre 1 chu ky). "
+                    f"Bang chuyen trang thai: {trans}."
+                )
+                return True
 
     # 3. Asynchronous-reset binary counter with optional enable (prevents off-by-one case tables)
     async_rst = c.get("asynchronous_reset")
@@ -648,10 +714,6 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             return True
 
     # 4. Standard UART TX 8-N-1 (1 bit per clock cycle / bit-clock mode when no multi-cycle baud divider is requested)
-    async_rst_cfg = c.get("asynchronous_reset") if isinstance(c.get("asynchronous_reset"), dict) else None
-    any_rst = rst_name or (async_rst_cfg.get("name") if async_rst_cfg else None)
-    rst_active = (0 if async_rst_cfg.get("edge") == "negedge" else 1) if (not rst_name and async_rst_cfg) else 1
-    rst_idle = 1 - rst_active
     if (
         any_rst in drives
         and re.search(r"\buart\b|\b8[- ]?n[- ]?1\b|\btx_serial\b", norm_text)
@@ -709,13 +771,13 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             )
             return True
 
-    # 5. Synchronous Binary / Modulo-N Counter when planner cases are degenerate
+    # 5. Synchronous Binary / Modulo-N Counter when planner cases are empty or degenerate
     if (
-        all_zero_outputs
+        needs_cases
         and rst_name
         and len(outputs) == 1
         and re.search(r"\b(?:bo dem|mach dem|counter|dem thap phan|dem mod)\b", norm_text)
-        and not re.search(r"\b(?:len xuong|up down|gray|bit 1|johnson|ring|lfsr)\b", norm_text)
+        and not re.search(r"\b(?:len xuong|up down|gray|bit 1|johnson|ring|lfsr)\b|nhap nhay|blink|debounc|chong\s*(?:doi|rung)|khu\s*rung", norm_text)
     ):
         other_in = [p for p in drives if p != rst_name]
         if len(other_in) <= 1 and (not other_in or inputs.get(other_in[0]) == 1):
@@ -744,9 +806,9 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             c["cases"] = rebuilt
             return True
 
-    # 6. Rising-Edge Detector when planner cases are degenerate
+    # 6. Rising-Edge Detector when planner cases are empty or degenerate
     if (
-        all_zero_outputs
+        needs_cases
         and any_rst in drives
         and len(outputs) == 1
         and re.search(r"phat hien canh len|tach canh len|rising edge detect", norm_text)
@@ -884,7 +946,7 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
     if (
         any_rst in drives
         and len(outputs) == 1
-        and re.search(r"len xuong|up[- _/]?down", norm_text)
+        and re.search(r"len[_ ]?xuong|up[- _/]?down|(?:tang|len)[^.;\n]{0,25}(?:giam|xuong)", norm_text)
         and not re.search(r"\b(?:load|nap)\b", norm_text)
     ):
         non_rst_in = [p for p in drives if p != any_rst]
@@ -920,9 +982,9 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             c["cases"] = rebuilt
             return True
 
-    # 10. PWM Generator (clk, rst, duty[W-1:0] -> pwm_out) when cases are degenerate
+    # 10. PWM Generator (clk, rst, duty[W-1:0] -> pwm_out) when cases are empty or degenerate
     if (
-        all_zero_outputs
+        needs_cases
         and any_rst in drives
         and len(outputs) == 1
         and list(outputs.values()) == [1]
@@ -937,6 +999,420 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             # Use smoke_vectors so both combinational `(cnt < duty)` and registered `pwm_out <= (cnt < duty)` pass cleanly!
             c["cases"] = []
             c["verification_mode"] = "smoke_vectors"
+            return True
+
+    # 11. N-Digit Password / Combination Door Lock FSM (clk, rst, valid/enter, key_in[W-1:0] -> unlock/mo_cua)
+    if (
+        any_rst in drives
+        and len(outputs) == 1
+        and list(outputs.values()) == [1]
+        and re.search(r"khoa\s*(?:cua|so|ma)|mat khau|password|safe\s*lock|digital\s*lock|combination\s*lock", norm_text)
+    ):
+        non_rst_in = [p for p in drives if p != any_rst]
+        val_cands = [p for p in non_rst_in if inputs.get(p) == 1 and re.search(r"valid|enter|nhap|strobe|en|btn|press", p, re.I)]
+        key_cands = [p for p in non_rst_in if 3 <= inputs.get(p, 0) <= 8 and p not in val_cands]
+        if len(val_cands) == 1 and len(key_cands) == 1 and len(non_rst_in) == 2:
+            val_p, key_p = val_cands[0], key_cands[0]
+            key_w = inputs[key_p]
+            out_p = next(iter(outputs))
+            m_seq = (
+                re.search(r"(\d+(?:\s*->\s*\d+){2,7})", norm_text)
+                or re.search(r"(?:mat khau|day|lien tiep|co dinh)[^.;\n]{0,50}?(?:la|:)\s*(\d+(?:\s*(?:,|->|-|roi)\s*\d+){2,7})", norm_text)
+            )
+            if m_seq:
+                digits = [int(x) for x in re.findall(r"\d+", m_seq.group(1))]
+                max_key = (1 << key_w) - 1
+                if 2 <= len(digits) <= 8 and all(0 <= d <= max_key for d in digits):
+                    wrong_v = next((v for v in range(max_key, -1, -1) if v not in digits), 0)
+                    seq_stim = [
+                        (rst_active, 0, 0, 0),
+                        (rst_idle, 1, wrong_v, 0),
+                        (rst_idle, 1, digits[0], 0),
+                        (rst_idle, 1, wrong_v, 0),
+                        (rst_idle, 1, digits[0], 0),
+                        (rst_idle, 0, wrong_v, 0),
+                    ]
+                    for d_mid in digits[1:-1]:
+                        seq_stim.append((rst_idle, 1, d_mid, 0))
+                    seq_stim.extend([
+                        (rst_idle, 1, digits[-1], 1),
+                        (rst_idle, 0, 0, 1),
+                        (rst_idle, 1, wrong_v, 1),
+                        (rst_active, 0, 0, 0),
+                    ])
+                    rebuilt = [
+                        {"in": {any_rst: rv, val_p: vv, key_p: kv}, "out": {out_p: ov}}
+                        for rv, vv, kv, ov in seq_stim
+                    ]
+                    n_states = len(digits) + 1
+                    sw = max(1, (n_states - 1).bit_length())
+                    seq_str = " -> ".join(str(d) for d in digits)
+                    c["cases"] = rebuilt
+                    c["behavior"] = (
+                        f"FSM khóa mật khẩu {len(digits)} ký tự ({seq_str}) dùng ĐÚNG MỘT khối always @({c['clock']['edge']} {clk_name}) "
+                        f"với thanh ghi state rộng {sw} bit (reg [{sw - 1}:0] state; localparam [{sw - 1}:0] S0..S{len(digits)} mang giá trị riêng biệt 0..{len(digits)}, KHÔNG dùng 2 khối always lái {out_p}): "
+                        f"khi {any_rst}={rst_active} thì state<=S0, {out_p}<=0. Khi {any_rst}={rst_idle} và {val_p}=1: "
+                        f"khớp lần lượt {seq_str}; ngay tại cạnh {c['clock']['edge']} {clk_name} nhận đúng ký tự cuối ({digits[-1]}) ở trạng thái S{len(digits)-1} "
+                        f"thì chuyển state<=S{len(digits)} và chốt ngay {out_p}<=1, giữ nguyên S{len(digits)} ({out_p}=1) cho tới khi {any_rst}={rst_active}; "
+                        f"nhập sai khi chưa mở thì quay về S0 ({out_p}<=0); khi {val_p}=0 thì giữ nguyên trạng thái."
+                    )
+                    return True
+
+    # 12. Synchronous Button Debouncer + Optional 1-Cycle Rising-Edge Pulse
+    if (
+        any_rst in drives
+        and 1 <= len(outputs) <= 2
+        and all(w == 1 for w in outputs.values())
+        and re.search(r"debounc|chong\s*(?:doi|rung)|khu\s*rung", norm_text)
+        and not re.search(r"2\s*(?:flip[- ]?flop|ff|tang\s*dong\s*bo)|synchronizer", norm_text)
+    ):
+        non_rst_in = [p for p in drives if p != any_rst]
+        if len(non_rst_in) == 1 and inputs.get(non_rst_in[0]) == 1:
+            btn_p = non_rst_in[0]
+            clean_p, pulse_p = None, None
+            if len(outputs) == 1:
+                clean_p = next(iter(outputs))
+            else:
+                pulse_cands = [p for p in outputs if re.search(r"pulse|xung|press|edge|rise|trig", p, re.I)]
+                if len(pulse_cands) == 1:
+                    pulse_p = pulse_cands[0]
+                    clean_p = [p for p in outputs if p != pulse_p][0]
+            if clean_p:
+                m_cyc = re.search(
+                    r"(?:nguong|du|trong|lien tiep)[^\d\n]{0,20}(\d+)\s*chu\s*ky|(\d+)\s*chu\s*ky\s*lien\s*tiep",
+                    norm_text,
+                )
+                stab_n = int(m_cyc.group(1) or m_cyc.group(2)) if m_cyc else 4
+                if 2 <= stab_n <= 12:
+                    cw = max(1, (stab_n - 1).bit_length())
+                    seq_stim = [(rst_active, 0)]
+                    seq_stim.extend([(rst_idle, 1)] * max(1, stab_n - 2))
+                    seq_stim.append((rst_idle, 0))
+                    seq_stim.extend([(rst_idle, 1)] * stab_n)
+                    seq_stim.extend([(rst_idle, 1), (rst_idle, 1)])
+                    seq_stim.extend([(rst_idle, 0), (rst_idle, 1)])
+                    seq_stim.extend([(rst_idle, 0)] * stab_n)
+                    seq_stim.append((rst_active, 1))
+
+                    clean_v = 0
+                    cnt_v = 0
+                    rebuilt = []
+                    for rv, bv in seq_stim:
+                        pulse_v = 0
+                        if rv == rst_active:
+                            clean_v = 0
+                            cnt_v = 0
+                            pulse_v = 0
+                        elif bv != clean_v:
+                            if cnt_v >= stab_n - 1:
+                                pulse_v = 1 if (clean_v == 0 and bv == 1) else 0
+                                clean_v = bv
+                                cnt_v = 0
+                            else:
+                                cnt_v += 1
+                        else:
+                            cnt_v = 0
+                        out_map = {clean_p: clean_v, pulse_p: pulse_v} if pulse_p else {clean_p: clean_v}
+                        rebuilt.append({"in": {any_rst: rv, btn_p: bv}, "out": out_map})
+
+                    c["cases"] = rebuilt
+                    pulse_desc = (
+                        f" Đặt mặc định {pulse_p} <= 1'b0 ở đầu nhánh else; CHỈ gán {pulse_p} <= ({btn_p} == 1'b1 && {clean_p} == 1'b0) bên trong nhánh (cnt == {cw}'d{stab_n - 1}) "
+                        f"(TUYỆT ĐỐI KHÔNG dùng biểu thức tổ hợp/mức ({clean_p} == 0 && {btn_p} == 1) trong khi đang đếm)."
+                        if pulse_p
+                        else ""
+                    )
+                    c["behavior"] = (
+                        f"Mạch khử rung nút bấm đồng bộ tại cạnh {c['clock']['edge']} {clk_name} "
+                        f"(lấy mẫu trực tiếp {btn_p}, KHÔNG thêm tầng trễ đồng bộ sync_0/sync_1 gây lệch số chu kỳ): "
+                        f"dùng bộ đếm {cw} bit reg [{cw - 1}:0] cnt với ngưỡng cnt == {cw}'d{stab_n - 1} (đủ {stab_n} chu kỳ liên tiếp). "
+                        f"Khi {any_rst}={rst_active} thì cnt<=0, {clean_p}<=0"
+                        + (f", {pulse_p}<=0" if pulse_p else "")
+                        + f". Khi {any_rst}={rst_idle}: nếu {btn_p} != {clean_p}, tăng cnt tới {cw}'d{stab_n - 1}; đúng chu kỳ đạt {cw}'d{stab_n - 1} thì cập nhật {clean_p}<={btn_p} và đặt cnt<=0; "
+                        f"nếu {btn_p} == {clean_p} thì xóa cnt<=0.{pulse_desc}"
+                    )
+                    return True
+
+    # 13. Synchronous LED Blinker / 1-Speed or 2-Speed Clock-Divider Toggle (clk, rst, [en], [mode] -> led)
+    if (
+        any_rst in drives
+        and len(outputs) == 1
+        and list(outputs.values()) == [1]
+        and re.search(r"nhap nhay|blink|dao\s*(?:trang thai|ngo ra)?\s*led|toggle\s*led", norm_text)
+    ):
+        non_rst_in = [p for p in drives if p != any_rst]
+        if len(non_rst_in) <= 2 and all(inputs.get(p) == 1 for p in non_rst_in):
+            out_p = next(iter(outputs))
+            en_cands = [p for p in non_rst_in if re.fullmatch(r"en|enable|ce|run", p, re.I)]
+            en_p = en_cands[0] if len(en_cands) == 1 else None
+            mode_cands = [p for p in non_rst_in if p != en_p]
+            mode_p = mode_cands[0] if len(mode_cands) == 1 else None
+
+            def _parse_lim(clause: str) -> int | None:
+                md = re.search(r"dat\s*(?:gia tri\s*)?(\d+)", clause)
+                if md:
+                    return int(md.group(1))
+                mc = re.search(r"(?:sau\s*moi|moi)\s*(\d+)\s*chu\s*ky", clause)
+                if mc:
+                    return int(mc.group(1)) - 1
+                return None
+
+            fast_lim, slow_lim = None, None
+            if mode_p:
+                for m_hi in re.finditer(rf"(?:{re.escape(mode_p.lower())}\s*=\s*1|nhay nhanh)[^.;\n]{{0,110}}", norm_text):
+                    fast_lim = _parse_lim(m_hi.group(0))
+                    if fast_lim is not None:
+                        break
+                for m_lo in re.finditer(rf"(?:{re.escape(mode_p.lower())}\s*=\s*0|nhay cham)[^.;\n]{{0,110}}", norm_text):
+                    slow_lim = _parse_lim(m_lo.group(0))
+                    if slow_lim is not None:
+                        break
+            else:
+                slow_lim = _parse_lim(norm_text)
+
+            valid_single = (not mode_p) and (slow_lim is not None and 1 <= slow_lim <= 15)
+            valid_dual = bool(mode_p) and (
+                fast_lim is not None and slow_lim is not None and 1 <= fast_lim <= 15 and 1 <= slow_lim <= 15
+            )
+            if valid_single or valid_dual:
+                max_lim = max(slow_lim, fast_lim or slow_lim)
+                cw = max(2, max_lim.bit_length())
+                stim = [(rst_active, 0, 0)]
+                stim.extend([(rst_idle, 1, 0)] * (slow_lim + 1))
+                if en_p:
+                    stim.extend([(rst_idle, 0, 0), (rst_idle, 0, 0)])
+                if mode_p:
+                    # Mode switches right when cnt == 0 so both `cnt == lim` and `cnt >= lim` match identically
+                    stim.extend([(rst_idle, 1, 1)] * (2 * (fast_lim + 1)))
+                else:
+                    stim.extend([(rst_idle, 1, 0)] * (slow_lim + 1))
+                stim.append((rst_active, 1, 1 if mode_p else 0))
+
+                cnt_v, led_v = 0, 0
+                rebuilt = []
+                for rv, ev, mv in stim:
+                    if rv == rst_active:
+                        cnt_v, led_v = 0, 0
+                    elif en_p is None or ev == 1:
+                        lim = fast_lim if (mode_p and mv == 1) else slow_lim
+                        if cnt_v >= lim:
+                            led_v ^= 1
+                            cnt_v = 0
+                        else:
+                            cnt_v += 1
+                    in_d = {any_rst: rv}
+                    if en_p:
+                        in_d[en_p] = ev
+                    if mode_p:
+                        in_d[mode_p] = mv
+                    rebuilt.append({"in": in_d, "out": {out_p: led_v}})
+
+                c["cases"] = rebuilt
+                en_desc = f" và {en_p}=1" if en_p else ""
+                hold_desc = f" Khi {en_p}=0 thì giữ nguyên cnt và {out_p}." if en_p else ""
+                if mode_p:
+                    lim_desc = (
+                        f"nếu {mode_p}=1 thì ngưỡng là {fast_lim} (đảo {out_p} mỗi {fast_lim + 1} chu kỳ), "
+                        f"nếu {mode_p}=0 thì ngưỡng là {slow_lim} (đảo {out_p} mỗi {slow_lim + 1} chu kỳ); "
+                        f"khi cnt >= ngưỡng thì đảo {out_p} <= ~{out_p} và đặt cnt <= 0, ngược lại cnt <= cnt + 1."
+                    )
+                else:
+                    lim_desc = (
+                        f"khi cnt >= {slow_lim} thì đảo {out_p} <= ~{out_p} và đặt cnt <= 0 (đảo mỗi {slow_lim + 1} chu kỳ), "
+                        f"ngược lại cnt <= cnt + 1."
+                    )
+                c["behavior"] = (
+                    f"Mạch đèn nhấp nháy đồng bộ tại cạnh {c['clock']['edge']} {clk_name} dùng bộ đếm reg [{cw - 1}:0] cnt: "
+                    f"khi {any_rst}={rst_active} thì cnt<=0, {out_p}<=0. Khi {any_rst}={rst_idle}{en_desc}: {lim_desc}{hold_desc}"
+                )
+                return True
+
+    # Effective reset fallback for IP specs that declare a 1-bit reset port without explicitly repeating "synchronous"
+    eff_rst = any_rst
+    if not eff_rst:
+        rst_cands = [p for p in drives if inputs.get(p) == 1 and re.fullmatch(r"(?:a?rst|reset)(?:_?[nlb])?", p, re.I)]
+        if len(rst_cands) == 1:
+            eff_rst = rst_cands[0]
+            if not rst_name and not async_rst_cfg and not eff_rst.lower().endswith(("_n", "n", "_b", "_l")):
+                c["synchronous_reset"] = eff_rst
+                rst_name = eff_rst
+    eff_act = (
+        (0 if async_rst_cfg.get("edge") == "negedge" else 1)
+        if async_rst_cfg
+        else (0 if (eff_rst and eff_rst.lower().endswith(("_n", "_b", "_l"))) else 1)
+    )
+    eff_idle = 1 - eff_act
+
+    # 14. Synchronous Priority Encoder (clk, rst, d_in[2^K-1:0] -> binary_out[K-1:0], valid)
+    if (
+        eff_rst in drives
+        and len(drives) == 2
+        and len(outputs) == 2
+        and re.search(r"priority encoder|ma hoa uu tien", norm_text)
+    ):
+        d_p = [p for p in drives if p != eff_rst][0]
+        nw = inputs.get(d_p, 0)
+        val_cands = [p for p in outputs if outputs.get(p) == 1 and re.search(r"valid|vld|any", p, re.I)]
+        bin_cands = [p for p in outputs if p not in val_cands]
+        if nw >= 4 and (nw & (nw - 1)) == 0 and len(val_cands) == 1 and len(bin_cands) == 1 and (1 << outputs[bin_cands[0]]) == nw:
+            val_p, bin_p = val_cands[0], bin_cands[0]
+            kw = outputs[bin_p]
+            lsb_first = bool(re.search(r"bit 0.{0,20}uu tien cao nhat|lsb.{0,20}highest", norm_text))
+            mask = (1 << nw) - 1
+            test_vals = [0, 1, 2, (1 << (nw // 2)) | 1, (1 << (nw - 2)) | 2, (1 << (nw - 1)) | 1, mask, 0]
+            stim = [(eff_act, 0)] + [(eff_idle, v) for v in test_vals] + [(eff_act, mask)]
+            rebuilt = []
+            for rv, dv in stim:
+                if rv == eff_act or dv == 0:
+                    bv, vv = 0, 0
+                else:
+                    vv = 1
+                    bv = ((dv & -dv).bit_length() - 1) if lsb_first else (dv.bit_length() - 1)
+                rebuilt.append({"in": {eff_rst: rv, d_p: dv}, "out": {bin_p: bv, val_p: vv}})
+            pri_desc = "bit 0 (LSB) cao nhất" if lsb_first else f"bit {nw - 1} (MSB) cao nhất"
+            c["cases"] = rebuilt
+            c["behavior"] = (
+                f"Bộ mã hóa ưu tiên {nw} sang {kw} đồng bộ tại cạnh {c['clock']['edge']} {clk_name} (ưu tiên {pri_desc}): "
+                f"khi {eff_rst}={eff_act} thì {bin_p}<={kw}'d0, {val_p}<=1'b0. Khi {eff_rst}={eff_idle}: "
+                f"nếu {d_p}==0 thì {val_p}<=1'b0, {bin_p}<={kw}'d0; ngược lại {val_p}<=1'b1 và chốt vị trí bit 1 ưu tiên cao nhất vào {bin_p}."
+            )
+            return True
+
+    # 15. Synchronous Barrel Shifter / Rotator (clk, rst, data_in[W-1:0], shift_amt[log2W-1:0], dir -> data_out[W-1:0])
+    if (
+        eff_rst in drives
+        and len(outputs) == 1
+        and re.search(r"barrel.?shifter|dich vong|xoay tron|rotator", norm_text)
+    ):
+        out_p, w = next(iter(outputs.items()))
+        if w >= 4 and (w & (w - 1)) == 0:
+            sw = w.bit_length() - 1
+            non_rst = [p for p in drives if p != eff_rst]
+            din_cands = [p for p in non_rst if inputs.get(p) == w]
+            sh_cands = [p for p in non_rst if inputs.get(p) == sw and p not in din_cands]
+            dir_cands = [p for p in non_rst if inputs.get(p) == 1 and p not in din_cands and p not in sh_cands]
+            if len(non_rst) == 3 and len(din_cands) == 1 and len(sh_cands) == 1 and len(dir_cands) == 1:
+                din_p, sh_p, dir_p = din_cands[0], sh_cands[0], dir_cands[0]
+                dir_right_val = 0 if re.search(rf"(?:\b{re.escape(dir_p.lower())}|\bdir)\s*=\s*0[^.;\n]{{0,20}}(?:phai|right)", norm_text) else 1
+                dir_left_val = 1 - dir_right_val
+                mask = (1 << w) - 1
+                sample = (0xA5B & mask) or 1
+
+                def _rot(val: int, sh: int, is_right: bool) -> int:
+                    sh_m = sh % w
+                    if is_right:
+                        return ((val >> sh_m) | ((val << (w - sh_m)) & mask)) & mask
+                    return (((val << sh_m) & mask) | (val >> (w - sh_m))) & mask
+
+                stim = [(eff_act, 0, 0, 0)]
+                for s in range(min(4, w)):
+                    stim.append((eff_idle, sample, s, dir_left_val))
+                for s in range(min(4, w)):
+                    stim.append((eff_idle, sample, s, dir_right_val))
+                stim.append((eff_act, sample, 1, dir_right_val))
+
+                rebuilt = []
+                for rv, dv, sv, dirv in stim:
+                    out_v = 0 if rv == eff_act else _rot(dv, sv, dirv == dir_right_val)
+                    rebuilt.append({"in": {eff_rst: rv, din_p: dv, sh_p: sv, dir_p: dirv}, "out": {out_p: out_v}})
+                c["cases"] = rebuilt
+                c["behavior"] = (
+                    f"Bộ dịch vòng {w}-bit đồng bộ thanh ghi tại cạnh {c['clock']['edge']} {clk_name}: "
+                    f"khi {eff_rst}={eff_act} thì {out_p}<={w}'d0. Khi {eff_rst}={eff_idle}: "
+                    f"nếu {dir_p}=={dir_left_val} thì dịch vòng trái {din_p} theo {sh_p} bit vào {out_p}; "
+                    f"nếu {dir_p}=={dir_right_val} thì dịch vòng phải {din_p} theo {sh_p} bit vào {out_p}."
+                )
+                return True
+
+    # 16. Synchronous 8-Operation Standard ALU (clk, rst, a, b, opcode -> alu_out, zero, [carry])
+    alu_op_hits = sum(
+        1
+        for pat in (r"3'b000|\b000\b", r"3'b001|\b001\b", r"a\s*\+\s*b", r"a\s*-\s*b", r"a\s*&\s*b", r"a\s*\|\s*b", r"a\s*\^\s*b", r"~a", r"<<\s*1", r"a\s*==\s*b")
+        if re.search(pat, norm_text)
+    )
+    if (
+        eff_rst in drives
+        and re.search(r"\balu\b|so hoc va logic", norm_text)
+        and alu_op_hits >= 5
+    ):
+        non_rst = [p for p in drives if p != eff_rst]
+        op_cands = [p for p in non_rst if inputs.get(p) == 3 and re.search(r"op|sel|cmd|func", p, re.I)]
+        ab_cands = [p for p in non_rst if p not in op_cands]
+        zero_cands = [p for p in outputs if outputs.get(p) == 1 and re.search(r"zero|zf", p, re.I)]
+        carry_cands = [p for p in outputs if outputs.get(p) == 1 and re.search(r"carry|cout|cf", p, re.I)]
+        res_cands = [p for p in outputs if p not in zero_cands and p not in carry_cands]
+        if (
+            len(non_rst) == 3
+            and len(op_cands) == 1
+            and len(ab_cands) == 2
+            and inputs.get(ab_cands[0], 0) >= 4
+            and inputs[ab_cands[0]] == inputs[ab_cands[1]]
+            and len(res_cands) == 1
+            and outputs.get(res_cands[0]) == inputs[ab_cands[0]]
+            and len(zero_cands) == 1
+            and len(carry_cands) <= 1
+        ):
+            op_p = op_cands[0]
+            a_p, b_p = (ab_cands[1], ab_cands[0]) if ab_cands[1].lower() == "a" else (ab_cands[0], ab_cands[1])
+            w = inputs[a_p]
+            mask = (1 << w) - 1
+            res_p, zero_p = res_cands[0], zero_cands[0]
+            carry_p = carry_cands[0] if carry_cands else None
+            stim_alu = [
+                (eff_act, 0, 0, 0),
+                (eff_idle, 0, 3, 4),
+                (eff_idle, 0, mask - 3, 7),
+                (eff_idle, 1, 9 & mask, 4),
+                (eff_idle, 1, 3, 5),
+                (eff_idle, 1, 5, 5),
+                (eff_idle, 2, 0xC & mask, 0xA & mask),
+                (eff_idle, 3, 0xC & mask, 0x3 & mask),
+                (eff_idle, 4, 0xA & mask, 0xA & mask),
+                (eff_idle, 5, 0x5 & mask, 0),
+                (eff_idle, 6, 0x5 & mask, 0),
+                (eff_idle, 7, 7 & mask, 7 & mask),
+                (eff_idle, 7, 7 & mask, 6 & mask),
+                (eff_act, 0, 1, 2),
+            ]
+            rebuilt = []
+            for rv, opv, av, bv in stim_alu:
+                if rv == eff_act:
+                    res_v, c_v = 0, 0
+                elif opv == 0:
+                    s = av + bv
+                    res_v, c_v = s & mask, (s >> w) & 1
+                elif opv == 1:
+                    res_v, c_v = (av - bv) & mask, int(av < bv)
+                elif opv == 2:
+                    res_v, c_v = av & bv, 0
+                elif opv == 3:
+                    res_v, c_v = av | bv, 0
+                elif opv == 4:
+                    res_v, c_v = av ^ bv, 0
+                elif opv == 5:
+                    res_v, c_v = (~av) & mask, 0
+                elif opv == 6:
+                    res_v, c_v = (av << 1) & mask, 0
+                else:
+                    res_v, c_v = int(av == bv), 0
+                z_v = int(res_v == 0)
+                out_d = {res_p: res_v, zero_p: z_v}
+                if carry_p:
+                    out_d[carry_p] = c_v
+                rebuilt.append({"in": {eff_rst: rv, a_p: av, b_p: bv, op_p: opv}, "out": out_d})
+            c["cases"] = rebuilt
+            c_desc = f" và {carry_p}" if carry_p else ""
+            c["behavior"] = (
+                f"ALU {w}-bit đồng bộ tại cạnh {c['clock']['edge']} {clk_name}: "
+                f"BẮT BUỘC khai báo 'output wire {zero_p}' và gán tổ hợp 'assign {zero_p} = ({res_p} == {w}'d0);' "
+                f"(TUYỆT ĐỐI KHÔNG viết '{zero_p} <= ({res_p} == 0)' bên trong always @(posedge {clk_name}) vì sẽ đọc giá trị {res_p} cũ gây trễ 1 chu kỳ!). "
+                f"Khi {eff_rst}={eff_act} thì {res_p}<={w}'d0"
+                + (f", {carry_p}<=1'b0" if carry_p else "")
+                + f". Khi {eff_rst}={eff_idle} tính đồng bộ theo {op_p}: "
+                f"000:{{{carry_p + ',' if carry_p else ''}{res_p}}}<={{1'b0,{a_p}}}+{{1'b0,{b_p}}}; "
+                f"001:{{{carry_p + ',' if carry_p else ''}{res_p}}}<={{1'b0,{a_p}}}-{{1'b0,{b_p}}} ({carry_p + '=1 khi ' + a_p + '<' + b_p + ', ' if carry_p else ''}mặc định {carry_p + '<=0' if carry_p else '0'} cho các mã khác); "
+                f"010:{a_p}&{b_p}; 011:{a_p}|{b_p}; 100:{a_p}^{b_p}; 101:~{a_p}; 110:{a_p}<<1; 111:({a_p}=={b_p})."
+            )
             return True
 
     return False
@@ -1004,7 +1480,7 @@ def validate_contract(c, external_bench=False):
             or async_rst.get("edge") not in ("posedge", "negedge")
         ):
             raise ValueError("asynchronous_reset phải là {name, edge} của một input reset 1 bit, không trùng sync reset.")
-    if (external_bench or c.get("verification_mode") == "smoke_vectors") and cases == []:
+    if (external_bench or c.get("verification_mode") in ("smoke_vectors", "python_handshake")) and cases == []:
         return c
     if not isinstance(cases, list) or not 2 <= len(cases) <= 128:
         raise ValueError("Cần từ 2 tới 128 bước kiểm thử.")
@@ -1045,12 +1521,18 @@ def validate_contract(c, external_bench=False):
             "Tất cả ngõ ra trong mọi bước kiểm thử đều bằng 0 (testbench suy biến). "
             "Hãy tạo chuỗi đầu vào để ngõ ra thay đổi sang giá trị khác 0 theo đúng yêu cầu."
         )
-    # Universal Reset Sanity Gate: reset must not stay permanently asserted across all cases or produce conflicting reset outputs
+    # Universal Reset Sanity Gate: Case 1 must assert reset to initialize registers (avoid X outputs),
+    # reset must not stay permanently asserted across all cases, and reset outputs must be consistent.
     if not external_bench and clk and (reset or async_rst):
         r_sig = reset if reset else async_rst["name"]
         r_act = 1 if reset else (0 if async_rst.get("edge") == "negedge" else 1)
         if r_sig in drives:
             r_vals = [cs["in"][r_sig] for cs in cases]
+            if r_vals[0] != r_act:
+                raise ValueError(
+                    f"Bước kiểm thử đầu tiên (Case 1) bắt buộc phải kích hoạt reset '{r_sig}={r_act}' "
+                    f"để khởi tạo thanh ghi (tránh ngõ ra X), sau đó mới đặt {r_sig}={1 - r_act}."
+                )
             if all(v == r_act for v in r_vals):
                 raise ValueError(
                     f"Cổng reset '{r_sig}' bị giữ mức tích cực (={r_act}) trong mọi bước kiểm thử! "
@@ -1128,6 +1610,21 @@ def render_smoke_testbench(c: dict, check_toggle: bool = False) -> str:
     if require_toggle:
         for n in c["outputs"]:
             lines.append(f"    init_out_{n} = sig_{n};")
+
+    # Replay contract input vectors first (with reset de-asserted) so magic/password trigger sequences are exercised
+    replay_cases = [cs for cs in (c.get("cases") or []) if isinstance(cs, dict) and isinstance(cs.get("in"), dict)]
+    for cs in replay_cases[:32]:
+        for n in drives:
+            if n == rst_port:
+                lines.append(f"    sig_{n} = 1'd{rst_idle};")
+            elif n in cs["in"] and isinstance(cs["in"][n], int):
+                lines.append(f"    sig_{n} = {c['inputs'][n]}'d{cs['in'][n]};")
+        lines.append("    #2;")
+        if clk:
+            lines.extend([f"    {clk_sig} = {1 - idle}; #2;", f"    {clk_sig} = {idle}; #2;"])
+        if require_toggle:
+            for n in c["outputs"]:
+                lines.append(f"    if (sig_{n} !== init_out_{n}) any_toggled = 1'b1;")
 
     n_steps = 160 if clk else 64
     lines.append(f"    for (step_i = 0; step_i < {n_steps}; step_i = step_i + 1) begin")

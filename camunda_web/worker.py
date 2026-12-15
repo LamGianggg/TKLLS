@@ -1,0 +1,1303 @@
+"""Dual-Mode BPMN Worker & Pipeline Engine (Camunda 8 Zeebe + Embedded BPMN) powered by 14B Spec2RTL."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler, Request, build_opener
+
+try:
+    from pyzeebe import ZeebeWorker, create_insecure_channel
+
+    HAS_PYZEEBE = True
+except ImportError:
+    ZeebeWorker = None  # type: ignore
+    create_insecure_channel = None  # type: ignore
+    HAS_PYZEEBE = False
+
+CAMUNDA_WEB_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.abspath(os.path.join(CAMUNDA_WEB_DIR, ".."))
+AGENT_DIR = os.path.join(PROJECT_ROOT, "agent")
+
+for _p in (PROJECT_ROOT, AGENT_DIR, CAMUNDA_WEB_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from diagram_gen import generate_logic_svg, generate_mermaid_block, generate_mermaid_fsm
+from eda_env import setup_eda_path
+from job_store import get_job, update_job
+from vcd_parser import find_vcd_path, parse_vcd
+
+from design import INSTRUCTION, plan_design, write_json
+from design_contract import (
+    record_sync_reset,
+    render_smoke_testbench,
+    render_testbench,
+    validate_contract,
+)
+from flywheel import record_verified_run
+from local_api import (
+    OutputLimitError,
+    checkpoint_path,
+    default_adapter_for,
+    is_large_model,
+    server_path,
+)
+from model_flow import (
+    _strip_rag_prefix,
+    export_quartus,
+    extract_rtl,
+    make_prompt,
+    reflection_diagnostic,
+    retrieve,
+    simulate,
+)
+from port_auditor import PortAuditor
+from python_ref_oracle import render_handshake_testbench
+from spec_analyzer import SpecAnalyzer
+from synthesis_profiler import SynthesisProfiler
+from verilog_linter import VerilogLinter
+
+
+DEFAULT_REMOTE_URL = os.getenv("TKLLS_REMOTE_URL", "").strip() or "http://127.0.0.1:18080"
+
+
+def _get_runs_root() -> Path:
+    override = os.environ.get("CAMUNDA_RUNS_DIR", "").strip()
+    root = Path(override) if override else (Path(PROJECT_ROOT) / "model_runs")
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _read_text(path: str | Path) -> str:
+    if path and os.path.exists(str(path)):
+        with open(str(path), "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    return ""
+
+
+def _read_json(path: str | Path) -> Optional[Dict[str, Any]]:
+    if path and os.path.exists(str(path)):
+        try:
+            with open(str(path), "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return None
+    return None
+
+
+def _is_repair_prompt(prompt: str) -> bool:
+    low_p = (prompt or "").lower()
+    return (
+        ("SPEC2RTL_FAIL" in prompt)
+        or ("Repair this RTL:" in prompt)
+        or ("Previous attempt failed with:" in prompt)
+        or ("sửa lỗi" in low_p)
+        or ("lỗi mô phỏng" in low_p)
+    )
+
+
+def probe_remote_vllm(remote_url: str = "", timeout: float = 1.2) -> Dict[str, Any]:
+    """Check whether a remote vLLM / Lab GPU OpenAI-compatible server is reachable."""
+    url = (remote_url or os.getenv("TKLLS_REMOTE_URL", "") or DEFAULT_REMOTE_URL).strip().rstrip("/")
+    if not url:
+        return {"ok": False, "url": "", "models": [], "error": "Chưa cấu hình URL server GPU."}
+    opener = build_opener(ProxyHandler({}))
+    models: List[str] = []
+    try:
+        with opener.open(Request(url + "/v1/models"), timeout=timeout) as resp:
+            data = json.load(resp)
+            models = [str(m.get("id")) for m in (data.get("data") or []) if m.get("id")]
+            return {"ok": True, "url": url, "models": models}
+    except Exception as exc_models:
+        try:
+            with opener.open(Request(url + "/health"), timeout=timeout) as resp:
+                if resp.status == 200:
+                    return {"ok": True, "url": url, "models": models}
+        except Exception:
+            pass
+        return {"ok": False, "url": url, "models": [], "error": str(exc_models)}
+
+
+def _make_remote_generator(remote_url: str) -> Callable[..., Tuple[str, Dict[str, Any]]]:
+    url = (remote_url or DEFAULT_REMOTE_URL).strip().rstrip("/")
+    opener = build_opener(ProxyHandler({}))
+
+    probe = probe_remote_vllm(url, timeout=2.0)
+    served = set(probe.get("models") or [])
+    first_served = probe["models"][0] if probe.get("models") else ""
+
+    env_base = os.getenv("TKLLS_REMOTE_BASE_MODEL") or os.getenv("TKLLS_REMOTE_MODEL", "")
+    env_rtl = os.getenv("TKLLS_REMOTE_RTL_MODEL") or os.getenv("TKLLS_REMOTE_MODEL", "")
+    env_repair = os.getenv("TKLLS_REMOTE_REPAIR_MODEL") or os.getenv("TKLLS_REMOTE_MODEL", "")
+
+    base_model = env_base or (
+        "Qwen/Qwen2.5-Coder-14B-Instruct"
+        if ("Qwen/Qwen2.5-Coder-14B-Instruct" in served or not first_served)
+        else first_served
+    )
+    rtl_model = env_rtl or ("rtl" if ("rtl" in served or not first_served) else base_model)
+    repair_model = env_repair or ("repair" if ("repair" in served or not first_served) else rtl_model)
+
+    def generate_remote(
+        prompt: str,
+        instructions: str = INSTRUCTION,
+        json_output: bool = False,
+        adapter_scale: float = 1.0,
+        temperature: float = 0.0,
+    ) -> Tuple[str, Dict[str, Any]]:
+        if json_output or adapter_scale <= 0.0:
+            chosen_model = base_model
+        elif _is_repair_prompt(prompt):
+            chosen_model = repair_model
+        else:
+            chosen_model = rtl_model
+
+        payload: Dict[str, Any] = {
+            "model": chosen_model,
+            "messages": [
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": float(temperature),
+            "max_tokens": 1400 if json_output else 3072,
+        }
+        if temperature > 0:
+            payload["repeat_penalty"] = 1.08
+        if json_output:
+            payload["response_format"] = {"type": "json_object"}
+        if chosen_model == os.getenv("TKLLS_REMOTE_MODEL", "tklls-qwen"):
+            payload["lora"] = [{"id": 0, "scale": 0.0 if json_output else adapter_scale}]
+
+        req = Request(
+            url + "/v1/chat/completions",
+            json.dumps(payload).encode("utf-8"),
+            {"Content-Type": "application/json"},
+        )
+        try:
+            with opener.open(req, timeout=420) as reply:
+                data = json.load(reply)
+        except HTTPError as err:
+            detail = err.read(800).decode("utf-8", errors="replace")
+            raise ValueError(f"Remote GPU HTTP {err.code}: {detail}") from err
+        except URLError as err:
+            raise RuntimeError(f"Không kết nối được GPU server {url}: {err.reason}") from err
+
+        choice = data["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise OutputLimitError("Model đã đạt giới hạn token. Hãy rút gọn đặc tả.")
+        return choice["message"]["content"], data.get("usage", {})
+
+    return generate_remote
+
+
+class _PersistentLocalLlamaPool:
+    """Keep one offline llama-server process warm across BPMN tasks on 4 GB+ GPUs."""
+
+    def __init__(self) -> None:
+        self._proc_lock = threading.Lock()
+        self._infer_lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen] = None
+        self._base_url: str = ""
+        self._model_path: str = ""
+        self._has_adapter: bool = False
+        self._opener = build_opener(ProxyHandler({}))
+
+    def check_available(self) -> Dict[str, Any]:
+        exe = server_path()
+        ckpt = checkpoint_path()
+        adapter = default_adapter_for(ckpt) if ckpt else None
+        ok = bool(exe and Path(exe).is_file() and ckpt and Path(ckpt).is_file())
+        return {
+            "ok": ok,
+            "model": Path(ckpt).name if ckpt else None,
+            "adapter": Path(adapter).name if adapter else None,
+            "server": str(exe) if exe else None,
+        }
+
+    def _ensure_started(self) -> Tuple[str, bool]:
+        with self._proc_lock:
+            exe = server_path()
+            ckpt = checkpoint_path()
+            if not Path(exe).is_file() or not ckpt or not Path(ckpt).is_file():
+                raise RuntimeError(
+                    "Chưa tìm thấy llama-server.exe hoặc model GGUF cục bộ (VD: D:\\verilogDB\\models\\)."
+                )
+            ckpt = Path(ckpt)
+            if self._proc is not None and self._proc.poll() is None and self._model_path == str(ckpt):
+                return self._base_url, self._has_adapter
+
+            self.shutdown()
+            large = is_large_model(ckpt)
+            env_ngl = os.getenv("TKLLS_GPU_LAYERS", "").strip()
+            eff_layers = int(env_ngl) if env_ngl else (10 if large and os.getenv("TKLLS_FORCE_NGL") != "1" else 18)
+            ctx_size = int(os.getenv("TKLLS_CTX") or (6144 if large else 8192))
+            adapter = default_adapter_for(ckpt)
+
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+
+            base = f"http://127.0.0.1:{port}"
+            args = [
+                str(exe),
+                "-m",
+                str(ckpt),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "-ngl",
+                str(eff_layers),
+                "-c",
+                str(ctx_size),
+                "-np",
+                "1",
+                "--no-webui",
+                "--no-warmup",
+                "--alias",
+                "tklls-qwen",
+            ]
+            if large and os.getenv("TKLLS_KV_QUANT", "1") != "0":
+                args += ["-ctk", "q8_0", "-ctv", "q8_0"]
+            if adapter and Path(adapter).is_file():
+                args += ["--lora", str(adapter), "--lora-init-without-apply"]
+                has_adapter = True
+            else:
+                has_adapter = False
+
+            log_path = _get_runs_root() / "web-llama-server.log"
+            log_file = log_path.open("wb")
+            try:
+                proc = subprocess.Popen(
+                    args,
+                    stdout=log_file,
+                    stderr=subprocess.STDOUT,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            finally:
+                log_file.close()
+
+            deadline = time.monotonic() + 240
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    raise RuntimeError(f"llama-server đã thoát sớm. Xem log: {log_path}")
+                try:
+                    with self._opener.open(base + "/health", timeout=2) as reply:
+                        if json.load(reply).get("status") == "ok":
+                            self._proc = proc
+                            self._base_url = base
+                            self._model_path = str(ckpt)
+                            self._has_adapter = has_adapter
+                            return base, has_adapter
+                except OSError:
+                    pass
+                time.sleep(0.5)
+
+            proc.terminate()
+            raise RuntimeError("llama-server chưa sẵn sàng sau 240 giây.")
+
+    def get_generator(self) -> Callable[..., Tuple[str, Dict[str, Any]]]:
+        def generate_local(
+            prompt: str,
+            instructions: str = INSTRUCTION,
+            json_output: bool = False,
+            adapter_scale: float = 1.0,
+            temperature: float = 0.0,
+        ) -> Tuple[str, Dict[str, Any]]:
+            base, has_adapter = self._ensure_started()
+            payload: Dict[str, Any] = {
+                "model": "tklls-qwen",
+                "messages": [
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": float(temperature),
+                "max_tokens": 1400 if json_output else 3072,
+            }
+            if temperature > 0:
+                payload["repeat_penalty"] = 1.08
+            if json_output:
+                payload["response_format"] = {"type": "json_object"}
+            if has_adapter:
+                payload["lora"] = [{"id": 0, "scale": 0.0 if json_output else adapter_scale}]
+
+            req = Request(
+                base + "/v1/chat/completions",
+                json.dumps(payload).encode("utf-8"),
+                {"Content-Type": "application/json"},
+            )
+            with self._infer_lock:
+                try:
+                    with self._opener.open(req, timeout=600) as reply:
+                        data = json.load(reply)
+                except HTTPError as err:
+                    detail = err.read(800).decode("utf-8", errors="replace")
+                    raise ValueError(f"Local Qwen HTTP {err.code}: {detail}") from err
+
+            choice = data["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise OutputLimitError("Local Qwen đã đạt giới hạn token. Hãy chia nhỏ đặc tả.")
+            return choice["message"]["content"], data.get("usage", {})
+
+        return generate_local
+
+    def shutdown(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._base_url = ""
+        self._model_path = ""
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+_LOCAL_POOL = _PersistentLocalLlamaPool()
+
+
+def get_local_gguf_status() -> Dict[str, Any]:
+    return _LOCAL_POOL.check_available()
+
+
+def shutdown_local_llama() -> None:
+    _LOCAL_POOL.shutdown()
+
+
+def _make_openai_generator(api_key: str = "", api_model: str = "") -> Callable[..., Tuple[str, Dict[str, Any]]]:
+    key = (api_key or os.getenv("OPENAI_API_KEY", "")).strip()
+    if not key:
+        raise RuntimeError("Thiếu OpenAI API Key. Nhập API Key hoặc đặt biến môi trường OPENAI_API_KEY.")
+    eff_model = (api_model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")).strip() or "gpt-4o-mini"
+    api_base = (os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/"))
+
+    def generate_api(
+        prompt: str,
+        instructions: str = INSTRUCTION,
+        json_output: bool = False,
+        adapter_scale: float = 1.0,
+        temperature: float = 0.0,
+    ) -> Tuple[str, Dict[str, Any]]:
+        payload: Dict[str, Any] = {
+            "model": eff_model,
+            "messages": [
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": float(temperature),
+            "max_tokens": 1400 if json_output else 3072,
+        }
+        if json_output:
+            payload["response_format"] = {"type": "json_object"}
+        opener = build_opener(ProxyHandler({}))
+        req = Request(
+            api_base + "/chat/completions",
+            json.dumps(payload).encode("utf-8"),
+            {
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with opener.open(req, timeout=180) as reply:
+                data = json.load(reply)
+        except HTTPError as err:
+            detail = err.read(800).decode("utf-8", errors="replace")
+            raise ValueError(f"OpenAI HTTP {err.code}: {detail}") from err
+
+        choice = data["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise OutputLimitError("OpenAI đã đạt giới hạn token.")
+        return choice["message"]["content"], data.get("usage", {})
+
+    return generate_api
+
+
+def resolve_backend(
+    backend_mode: str = "auto",
+    remote_url: str = "",
+    api_key: str = "",
+    api_model: str = "",
+) -> Tuple[str, Callable[..., Tuple[str, Dict[str, Any]]]]:
+    """Select an active LLM backend for Spec2RTL generation."""
+    mode = (backend_mode or "auto").strip().lower()
+    eff_url = (remote_url or os.getenv("TKLLS_REMOTE_URL", "") or DEFAULT_REMOTE_URL).strip().rstrip("/")
+
+    if mode == "remote_vllm":
+        return f"remote_vllm ({eff_url})", _make_remote_generator(eff_url)
+    if mode == "local_gguf":
+        info = _LOCAL_POOL.check_available()
+        return f"local_gguf ({info.get('model') or 'GGUF'})", _LOCAL_POOL.get_generator()
+    if mode == "openai_api":
+        eff_model = (api_model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")).strip()
+        return f"openai_api ({eff_model})", _make_openai_generator(api_key, eff_model)
+
+    # Auto mode priority: Remote GPU Lab vLLM -> Offline Local GGUF -> OpenAI API
+    if eff_url and probe_remote_vllm(eff_url).get("ok"):
+        return f"remote_vllm ({eff_url})", _make_remote_generator(eff_url)
+    local_info = _LOCAL_POOL.check_available()
+    if local_info.get("ok"):
+        return f"local_gguf ({local_info.get('model')})", _LOCAL_POOL.get_generator()
+    if (api_key or os.getenv("OPENAI_API_KEY", "")).strip():
+        eff_model = (api_model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")).strip()
+        return f"openai_api ({eff_model})", _make_openai_generator(api_key, eff_model)
+
+    raise RuntimeError(
+        "Không tìm thấy AI Backend khả dụng: GPU Lab vLLM chưa bật tại "
+        + eff_url
+        + ", chưa có model GGUF + llama-server cục bộ, và chưa cấu hình OPENAI_API_KEY."
+    )
+
+
+def _compute_verification_badge(
+    testbench_mode: str, contract: Dict[str, Any]
+) -> Tuple[str, str]:
+    oracle_src = str(contract.get("oracle_source") or "")
+    if testbench_mode == "supplied":
+        return "Supplied TB", ""
+    if testbench_mode == "python_handshake_tb":
+        return "Python Handshake Oracle", ""
+    if testbench_mode == "smoke_vectors":
+        return (
+            "Smoke Vectors Only",
+            "Mạch mới chỉ kiểm tra smoke (chống X/Z & kiểm tra reset), chưa có Oracle toán học từng chu kỳ.",
+        )
+    if oracle_src == "python_ref":
+        return "Python Ref Oracle", ""
+    if contract.get("oracle_reconciled"):
+        return "Deterministic Oracle", ""
+    return "Contract Vectors", ""
+
+
+def _sync_analyze_spec(
+    job_id: str,
+    prompt: str,
+    backend_mode: str = "auto",
+    remote_url: str = "",
+    api_key: str = "",
+    api_model: str = "",
+    custom_tb: str = "",
+    tb_top: str = "",
+    generator_override: Optional[Callable[..., Tuple[str, Dict[str, Any]]]] = None,
+) -> Dict[str, Any]:
+    update_job(
+        job_id,
+        status="running",
+        current_step="Task_AnalyzeSpec",
+        step_label="Phân tích đặc tả, Domain Guard & lập Oracle/Testbench...",
+        started_monotonic=time.monotonic(),
+    )
+
+    run_dir = _get_runs_root() / f"web-{job_id}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    req_path = run_dir / "request.txt"
+    clean_prompt = prompt.strip()
+    req_path.write_text(clean_prompt + "\n", encoding="utf-8")
+
+    analyzer = SpecAnalyzer(str(req_path))
+    category = analyzer.classify_system()
+    fallback_mod = analyzer.extract_module_name()
+    is_unsup, domain_cat, reject_reason = analyzer.check_unsupported_domain()
+
+    if is_unsup:
+        update_job(
+            job_id,
+            status="rejected",
+            current_step="EndEvent_Rejected",
+            step_label=f"Từ chối ({domain_cat})",
+            rejected=True,
+            rejected_reason=reject_reason,
+            module_name=fallback_mod,
+            category=domain_cat,
+            run_dir=str(run_dir),
+        )
+        return {
+            "rejected": True,
+            "rejected_reason": reject_reason,
+            "module_name": fallback_mod,
+            "category": domain_cat,
+            "run_dir": str(run_dir),
+        }
+
+    if category == "SOC_AI" or analyzer.is_30_percent_architecture():
+        reason = "Kiến trúc SoC/AI phức hợp vượt ngưỡng 1 prompt đơn lẻ (30% Architectural Boundary)."
+        update_job(
+            job_id,
+            status="rejected",
+            current_step="EndEvent_Rejected",
+            step_label="Từ chối (Architectural Boundary)",
+            rejected=True,
+            rejected_reason=reason,
+            module_name=fallback_mod,
+            category="SOC_AI",
+            run_dir=str(run_dir),
+        )
+        return {
+            "rejected": True,
+            "rejected_reason": reason,
+            "module_name": fallback_mod,
+            "category": "SOC_AI",
+            "run_dir": str(run_dir),
+        }
+
+    has_custom_tb = bool((custom_tb or "").strip())
+    supplied_tb_path = run_dir / "supplied_tb.v"
+    if has_custom_tb:
+        supplied_tb_path.write_text(custom_tb.strip() + "\n", encoding="utf-8")
+
+    if generator_override is not None:
+        backend_resolved = "custom_generator"
+        generate_fn = generator_override
+    else:
+        backend_resolved, generate_fn = resolve_backend(backend_mode, remote_url, api_key, api_model)
+
+    update_job(
+        job_id,
+        backend_resolved=backend_resolved,
+        step_label=f"Đang lập đặc tả & ca kiểm thử ({backend_resolved})...",
+    )
+
+    plan_report: Dict[str, Any] = {"planning_usage": []}
+    contract, resolved_prompt = plan_design(
+        clean_prompt, generate_fn, run_dir, plan_report, external_bench=has_custom_tb
+    )
+    if contract is None:
+        q_file = run_dir / "questions.json"
+        questions = _read_json(q_file) if q_file.is_file() else []
+        retry_hint = (
+            "\n(Non-interactive web mode: choose standard sensible defaults for any unspecified clock/reset/width details "
+            "and return the complete design JSON directly without asking questions.)"
+        )
+        plan_report = {"planning_usage": plan_report.get("planning_usage", [])}
+        contract, resolved_prompt = plan_design(
+            clean_prompt + retry_hint, generate_fn, run_dir, plan_report, external_bench=has_custom_tb
+        )
+        if contract is None:
+            q_list = questions if isinstance(questions, list) else []
+            reason = "Yêu cầu còn thiếu thông tin: " + ("; ".join(q_list) if q_list else "vui lòng mô tả rõ cổng và hoạt động.")
+            update_job(
+                job_id,
+                status="rejected",
+                current_step="EndEvent_Rejected",
+                step_label="Cần bổ sung đặc tả",
+                rejected=True,
+                rejected_reason=reason,
+                clarification_questions=q_list,
+                module_name=fallback_mod,
+                category=category,
+                run_dir=str(run_dir),
+            )
+            return {
+                "rejected": True,
+                "rejected_reason": reason,
+                "module_name": fallback_mod,
+                "category": category,
+                "run_dir": str(run_dir),
+            }
+
+    top = contract["top"]
+    req_path.write_text(resolved_prompt.strip() + "\n", encoding="utf-8")
+    write_json(run_dir / "contract.json", contract)
+
+    tb_path = run_dir / "testbench.v"
+    if has_custom_tb:
+        shutil.copyfile(supplied_tb_path, tb_path)
+        tb_mode = "supplied"
+        clean_tb = re.sub(r"//.*", "", custom_tb)
+        m_tb = re.search(r"\bmodule\s+([A-Za-z_][A-Za-z0-9_]*)", clean_tb)
+        tb_mod = (tb_top or "").strip() or (m_tb.group(1) if m_tb else f"tb_{top}")
+    elif contract.get("verification_mode") == "python_handshake":
+        tb_path.write_text(render_handshake_testbench(contract), encoding="ascii")
+        tb_mode = "python_handshake_tb"
+        tb_mod = f"tb_{top}"
+    elif contract.get("verification_mode") == "smoke_vectors":
+        tb_path.write_text(render_smoke_testbench(contract), encoding="ascii")
+        tb_mode = "smoke_vectors"
+        tb_mod = f"tb_{top}"
+    else:
+        tb_path.write_text(render_testbench(contract), encoding="ascii")
+        tb_mode = "contract_vectors"
+        tb_mod = f"tb_{top}"
+
+    clk = contract.get("clock")
+    if isinstance(clk, dict) and clk.get("name"):
+        ref_mhz = clk.get("mhz") or 50.0
+        sdc_path = run_dir / "constraints.sdc"
+        sdc_path.write_text(
+            "create_clock -period %.6f [get_ports {%s}]\n" % (1000.0 / ref_mhz, clk["name"]),
+            encoding="ascii",
+        )
+
+    badge, warn_msg = _compute_verification_badge(tb_mode, contract)
+    oracle_src = str(contract.get("oracle_source") or ("python_handshake" if tb_mode == "python_handshake_tb" else ""))
+
+    write_json(
+        run_dir / "plan_meta.json",
+        {
+            "testbench_mode": tb_mode,
+            "oracle_source": oracle_src,
+            "verification_badge": badge,
+            "backend_resolved": backend_resolved,
+            "planning_usage": plan_report.get("planning_usage", []),
+        },
+    )
+
+    tb_code = _read_text(tb_path)
+    update_job(
+        job_id,
+        rejected=False,
+        module_name=top,
+        category=category,
+        run_dir=str(run_dir),
+        tb_path=str(tb_path),
+        testbench_code=tb_code,
+        testbench_mode=tb_mode,
+        oracle_source=oracle_src,
+        verification_badge=badge,
+        verification_warning=warn_msg,
+        backend_resolved=backend_resolved,
+    )
+    return {
+        "rejected": False,
+        "rejected_reason": "",
+        "module_name": top,
+        "category": category,
+        "run_dir": str(run_dir),
+        "tb_path": str(tb_path),
+        "tb_module": tb_mod,
+        "backend_resolved": backend_resolved,
+        "retry_count": 0,
+    }
+
+
+def _sync_generate_verilog(
+    job_id: str,
+    run_dir: str,
+    module_name: str,
+    backend_mode: str = "auto",
+    remote_url: str = "",
+    api_key: str = "",
+    api_model: str = "",
+    generator_override: Optional[Callable[..., Tuple[str, Dict[str, Any]]]] = None,
+) -> Dict[str, Any]:
+    update_job(
+        job_id,
+        current_step="Task_GenerateVerilog",
+        step_label="Truy xuất RAG song ngữ & sinh mã Verilog RTL 14B...",
+    )
+
+    run_p = Path(run_dir)
+    contract = _read_json(run_p / "contract.json") or {}
+    prompt_text = _read_text(run_p / "request.txt").strip()
+    top = contract.get("top") or module_name or "circuit"
+
+    clk = contract.get("clock")
+    interface = {
+        "top": top,
+        "inputs": contract.get("inputs", {}),
+        "outputs": contract.get("outputs", {}),
+        "behavior": contract.get("behavior", ""),
+        "clock": clk,
+    }
+    spec = prompt_text + "\nAgreed interface and behavior:\n" + json.dumps(interface, ensure_ascii=False)
+    reset = contract.get("synchronous_reset")
+    async_rst = contract.get("asynchronous_reset")
+    if not clk:
+        spec += (
+            f"\nPurely combinational module (NO clock, NO reset): declare ONLY inputs "
+            f"{list(contract.get('inputs', {}))} and outputs {list(contract.get('outputs', {}))}."
+        )
+    elif reset:
+        spec += (
+            f"\nSynchronous reset {reset}: use always @({clk['edge']} {clk['name']}) "
+            f"for sequential state. Sample {reset} inside that block. Preserve the specified cycle latency."
+        )
+    elif isinstance(async_rst, dict) and async_rst.get("name"):
+        spec += (
+            f"\nAsynchronous reset {async_rst['name']}: use always @({clk['edge']} {clk['name']} "
+            f"or {async_rst['edge']} {async_rst['name']}) and clear state immediately when active."
+        )
+
+    rag_text = re.sub(r"\nClarification:.*?(?=\nLatest user requirement:|\Z)", "", prompt_text, flags=re.S)
+    rag_text = f"{rag_text}\n{contract.get('behavior', '')}"
+    examples = retrieve(
+        rag_text,
+        top,
+        2,
+        synchronous_reset=bool(reset),
+        asynchronous_reset=bool(async_rst),
+        sequential=bool(clk),
+        exclude_top_name=False,
+    )
+    example_ids = [x["id"] for x in examples]
+    query = make_prompt(spec, top, examples)
+    (run_p / "prompt.txt").write_text(query, encoding="utf-8")
+
+    if generator_override is not None:
+        generate_fn = generator_override
+    else:
+        _, generate_fn = resolve_backend(backend_mode, remote_url, api_key, api_model)
+
+    attempt_dir = run_p / "attempt-1"
+    attempt_dir.mkdir(parents=True, exist_ok=True)
+    (attempt_dir / "request.txt").write_text(query, encoding="utf-8")
+
+    try:
+        reply, _usage = generate_fn(query, INSTRUCTION, False, adapter_scale=1.0, temperature=0.0)
+    except TypeError:
+        reply, _usage = generate_fn(query, INSTRUCTION, False)
+    (attempt_dir / "response.txt").write_text(reply, encoding="utf-8")
+
+    extract_err = ""
+    try:
+        code = extract_rtl(reply, top)
+    except ValueError as err:
+        extract_err = str(err)
+        sanitized = VerilogLinter.sanitize_verilog_code(reply, normalize_sv=True)
+        code = (sanitized.strip() or reply.strip() or f"// extract_rtl error: {extract_err}") + "\n"
+        (attempt_dir / "extract_error.txt").write_text(extract_err, encoding="utf-8")
+
+    rtl_attempt = attempt_dir / f"{top}.v"
+    rtl_latest = run_p / f"{top}.v"
+    rtl_attempt.write_text(code, encoding="utf-8")
+    rtl_latest.write_text(code, encoding="utf-8")
+
+    update_job(
+        job_id,
+        module_name=top,
+        rtl_path=str(rtl_latest),
+        verilog_code=code,
+        example_ids=example_ids,
+        retry_count=0,
+    )
+    return {
+        "rtl_path": str(rtl_latest),
+        "module_name": top,
+        "retry_count": 0,
+    }
+
+
+def _sync_verify_eda(
+    job_id: str,
+    run_dir: str,
+    rtl_path: str,
+    tb_path: str,
+    tb_module: str,
+    retry_count: int = 0,
+) -> Dict[str, Any]:
+    setup_eda_path()
+    att_idx = int(retry_count) + 1
+    update_job(
+        job_id,
+        current_step="Task_VerifyEDA",
+        step_label=f"Linter & Mô phỏng Icarus Verilog (Lượt {att_idx})...",
+    )
+
+    run_p = Path(run_dir)
+    attempt_dir = run_p / f"attempt-{att_idx}"
+    attempt_dir.mkdir(parents=True, exist_ok=True)
+
+    contract = _read_json(run_p / "contract.json") or {}
+    top = contract.get("top") or Path(rtl_path).stem
+    rtl_code = _read_text(rtl_path)
+
+    extract_err_file = attempt_dir / "extract_error.txt"
+    if extract_err_file.is_file():
+        status = "invalid_rtl"
+        sim_log = _read_text(extract_err_file)
+        lint_res = {"valid": False, "issues": [sim_log], "warnings": []}
+    else:
+        lint_res = VerilogLinter.lint_check(rtl_code, contract=contract if contract else None)
+        status, sim_log = simulate(attempt_dir, Path(rtl_path), Path(tb_path), tb_module)
+        if status == "passed" and not lint_res.get("valid", True):
+            status = "failed"
+            sim_log = (
+                sim_log
+                + "\nStatic contract/reset lint gate failed:\n"
+                + "\n".join(lint_res.get("issues", []))
+            ).strip()
+
+    (attempt_dir / "verification.log").write_text(sim_log, encoding="utf-8")
+
+    # Copy any generated VCD to run_dir/<top>.vcd for consistent Quartus/Waveform lookup
+    found_vcd = find_vcd_path(str(attempt_dir), top, tb_path=str(tb_path))
+    if not found_vcd:
+        any_vcd = next(attempt_dir.glob("*.vcd"), None)
+        if any_vcd:
+            found_vcd = str(any_vcd)
+
+    dest_vcd = ""
+    if found_vcd and os.path.exists(found_vcd):
+        top_vcd = run_p / f"{top}.vcd"
+        if os.path.abspath(found_vcd) != os.path.abspath(str(top_vcd)):
+            shutil.copy2(found_vcd, top_vcd)
+        dest_vcd = str(top_vcd)
+
+    passed = status == "passed"
+    lint_summary = json.dumps(lint_res, ensure_ascii=False)
+    job_cur = get_job(job_id) or {}
+    attempts_meta = list(job_cur.get("attempts_meta") or [])
+    attempts_meta.append({"attempt": att_idx, "status": status})
+
+    update_job(
+        job_id,
+        passed=passed,
+        sim_log=sim_log,
+        lint_report=lint_summary,
+        vcd_path=dest_vcd or job_cur.get("vcd_path", ""),
+        verilog_code=rtl_code,
+        attempts_meta=attempts_meta,
+    )
+    return {
+        "passed": passed,
+        "sim_log": sim_log[:4000],
+        "sim_stage": "sim" if status != "invalid_rtl" else "extract",
+    }
+
+
+def _sync_reflection_repair(
+    job_id: str,
+    run_dir: str,
+    rtl_path: str,
+    tb_path: str,
+    tb_module: str,
+    sim_log: str = "",
+    retry_count: int = 0,
+    backend_mode: str = "auto",
+    remote_url: str = "",
+    api_key: str = "",
+    api_model: str = "",
+    generator_override: Optional[Callable[..., Tuple[str, Dict[str, Any]]]] = None,
+) -> Dict[str, Any]:
+    new_retry = int(retry_count) + 1
+    update_job(
+        job_id,
+        current_step="Task_ReflectionRepair",
+        step_label=f"Reflection Diagnostic & Sửa lỗi 14B (Lần {new_retry}/3)...",
+        retry_count=new_retry,
+    )
+
+    run_p = Path(run_dir)
+    contract = _read_json(run_p / "contract.json") or {}
+    top = contract.get("top") or Path(rtl_path).stem
+    base_prompt = _read_text(run_p / "prompt.txt")
+    cur_rtl = _read_text(rtl_path)
+
+    diagnosis = reflection_diagnostic(cur_rtl, sim_log, contract if contract else None)
+    next_att = new_retry + 1
+    attempt_dir = run_p / f"attempt-{next_att}"
+    attempt_dir.mkdir(parents=True, exist_ok=True)
+    if diagnosis:
+        (run_p / f"attempt-{new_retry}" / "diagnosis.txt").write_text(diagnosis, encoding="utf-8")
+
+    is_invalid = (run_p / f"attempt-{new_retry}" / "extract_error.txt").is_file()
+    if is_invalid or new_retry >= 3:
+        repair_prompt = (
+            _strip_rag_prefix(base_prompt)
+            + "\nPrevious attempt failed with:\n"
+            + (sim_log or "")[-1500:]
+            + ("\n" + diagnosis if diagnosis else "")
+            + "\nRewrite the complete Verilog-2001 module cleanly from scratch following the reference pattern and exact cycle trace above."
+        )
+        adapter_scale = 0.0
+        temp = 0.45
+    else:
+        repair_prompt = (
+            _strip_rag_prefix(base_prompt)
+            + "\nRepair this RTL:\n"
+            + cur_rtl[:12000]
+            + "\nVerification feedback:\n"
+            + (sim_log or "")[-3000:]
+            + ("\n" + diagnosis if diagnosis else "")
+            + "\nReturn the complete corrected Verilog-2001 module."
+        )
+        adapter_scale = 0.5
+        temp = 0.25 if new_retry == 1 else 0.45
+
+    (attempt_dir / "request.txt").write_text(repair_prompt, encoding="utf-8")
+
+    if generator_override is not None:
+        generate_fn = generator_override
+    else:
+        _, generate_fn = resolve_backend(backend_mode, remote_url, api_key, api_model)
+
+    try:
+        reply, _usage = generate_fn(
+            repair_prompt, INSTRUCTION, False, adapter_scale=adapter_scale, temperature=temp
+        )
+    except TypeError:
+        reply, _usage = generate_fn(repair_prompt, INSTRUCTION, False)
+    (attempt_dir / "response.txt").write_text(reply, encoding="utf-8")
+
+    try:
+        fixed_code = extract_rtl(reply, top)
+    except ValueError as err:
+        sanitized = VerilogLinter.sanitize_verilog_code(reply, normalize_sv=True)
+        fixed_code = (sanitized.strip() or reply.strip()) + "\n"
+        (attempt_dir / "extract_error.txt").write_text(str(err), encoding="utf-8")
+
+    rtl_attempt = attempt_dir / f"{top}.v"
+    rtl_latest = run_p / f"{top}.v"
+    rtl_attempt.write_text(fixed_code, encoding="utf-8")
+    rtl_latest.write_text(fixed_code, encoding="utf-8")
+
+    update_job(
+        job_id,
+        verilog_code=fixed_code,
+        rtl_path=str(rtl_latest),
+        retry_count=new_retry,
+    )
+    return {"retry_count": new_retry, "rtl_path": str(rtl_latest)}
+
+
+def _sync_generate_diagrams(
+    job_id: str,
+    run_dir: str,
+    rtl_path: str,
+    module_name: str,
+    passed: bool = False,
+    tb_path: str = "",
+) -> Dict[str, Any]:
+    setup_eda_path()
+    update_job(
+        job_id,
+        current_step="Task_GenerateDiagrams",
+        step_label="Sinh Sơ đồ Logic, Block/FSM, Waveform VCD & Quartus II Project...",
+    )
+
+    run_p = Path(run_dir)
+    verilog_code = _read_text(rtl_path)
+    logic_svg, svg_err = generate_logic_svg(rtl_path, top_module=module_name)
+    mermaid_block = generate_mermaid_block(verilog_code, module_name)
+    mermaid_fsm = generate_mermaid_fsm(verilog_code)
+
+    vcd_path = find_vcd_path(str(run_p), module_name, tb_path=tb_path or None)
+    if not vcd_path:
+        cur_job = get_job(job_id) or {}
+        vcd_path = cur_job.get("vcd_path", "")
+    waveform_data = parse_vcd(vcd_path) if vcd_path else {"timescale": "1ns", "end_time": 0, "signals": []}
+
+    sdc_file = run_p / "constraints.sdc"
+    bdf_path = ""
+    quartus_dir = ""
+    ppa_info: Optional[Dict[str, Any]] = None
+    port_audit_ok: Optional[bool] = None
+
+    try:
+        export_quartus(
+            run_p,
+            module_name,
+            Path(rtl_path),
+            sdc_file if sdc_file.is_file() else None,
+            compile_project=False,
+        )
+        q_dir = run_p / "quartus"
+        if q_dir.is_dir():
+            quartus_dir = str(q_dir)
+            bdf_candidate = q_dir / f"sch_{module_name}.bdf"
+            if bdf_candidate.is_file():
+                bdf_path = str(bdf_candidate)
+            ppa_raw = SynthesisProfiler.profile_module(str(q_dir), module_name, str(rtl_path))
+            if ppa_raw:
+                ppa_info = {
+                    "source": ppa_raw.get("source"),
+                    "logic_elements": ppa_raw.get("logic_elements"),
+                    "registers": ppa_raw.get("total_registers"),
+                    "pins": ppa_raw.get("total_pins"),
+                    "memory_bits": ppa_raw.get("memory_bits", 0),
+                    "dsp_blocks": ppa_raw.get("dsp_blocks", 0),
+                }
+            contract = _read_json(run_p / "contract.json") or {}
+            bsf_candidate = q_dir / f"{module_name}.bsf"
+            if contract and bsf_candidate.is_file() and bdf_candidate.is_file():
+                spec_ports = [
+                    {"name": k, "direction": "input", "width": w}
+                    for k, w in (contract.get("inputs") or {}).items()
+                ] + [
+                    {"name": k, "direction": "output", "width": w}
+                    for k, w in (contract.get("outputs") or {}).items()
+                ]
+                port_audit_ok = bool(
+                    PortAuditor.audit(
+                        spec_ports,
+                        str(rtl_path),
+                        str(bsf_candidate),
+                        str(bdf_candidate),
+                        quiet=True,
+                    )
+                )
+    except Exception:
+        pass
+
+    cur_job = get_job(job_id) or {}
+    started_mono = cur_job.get("started_monotonic")
+    elapsed = round(time.monotonic() - float(started_mono), 2) if started_mono else None
+
+    # Flywheel logging only for real production runs under <PROJECT_ROOT>/model_runs
+    is_real_runs = run_p.parent.resolve() == (Path(PROJECT_ROOT) / "model_runs").resolve()
+    if passed and is_real_runs and cur_job.get("backend_resolved") != "custom_generator":
+        tb_mode = cur_job.get("testbench_mode", "")
+        if tb_mode in ("contract_vectors", "python_handshake_tb", "supplied"):
+            try:
+                contract = _read_json(run_p / "contract.json")
+                fly_summary = {
+                    "status": "passed",
+                    "top": module_name,
+                    "attempts": cur_job.get("attempts_meta") or [{"attempt": 1, "status": "passed"}],
+                    "ppa": ppa_info or {},
+                    "quartus": "project_only",
+                }
+                record_verified_run(run_p, fly_summary, contract=contract, ingest_kb=True)
+            except Exception:
+                pass
+
+    final_status = "completed" if passed else "completed_with_warnings"
+    update_job(
+        job_id,
+        status=final_status,
+        current_step="EndEvent_Completed",
+        step_label="Hoàn tất!" if passed else "Hoàn tất (Cần xem Log mô phỏng)",
+        logic_svg=logic_svg,
+        logic_svg_error=svg_err,
+        mermaid_block=mermaid_block,
+        mermaid_fsm=mermaid_fsm,
+        waveform_data=waveform_data,
+        vcd_path=vcd_path,
+        bdf_path=bdf_path,
+        quartus_dir=quartus_dir,
+        ppa=ppa_info,
+        port_audit_passed=port_audit_ok,
+        verilog_code=verilog_code,
+        elapsed_sec=elapsed,
+    )
+    return {"diagram_ready": True}
+
+
+def run_embedded_workflow(
+    job_id: str,
+    prompt: str,
+    backend_mode: str = "auto",
+    remote_url: str = "",
+    api_key: str = "",
+    api_model: str = "",
+    custom_tb: str = "",
+    tb_top: str = "",
+    generator_override: Optional[Callable[..., Tuple[str, Dict[str, Any]]]] = None,
+) -> Dict[str, Any]:
+    """Execute the exact 5-step spec2rtl_process BPMN flow locally without requiring Docker Zeebe."""
+    try:
+        res1 = _sync_analyze_spec(
+            job_id,
+            prompt,
+            backend_mode=backend_mode,
+            remote_url=remote_url,
+            api_key=api_key,
+            api_model=api_model,
+            custom_tb=custom_tb,
+            tb_top=tb_top,
+            generator_override=generator_override,
+        )
+        if res1.get("rejected"):
+            return res1
+
+        run_dir = res1["run_dir"]
+        module_name = res1["module_name"]
+        tb_path = res1["tb_path"]
+        tb_module = res1["tb_module"]
+
+        res2 = _sync_generate_verilog(
+            job_id,
+            run_dir,
+            module_name,
+            backend_mode=backend_mode,
+            remote_url=remote_url,
+            api_key=api_key,
+            api_model=api_model,
+            generator_override=generator_override,
+        )
+        rtl_path = res2["rtl_path"]
+        module_name = res2["module_name"]
+        retry_count = 0
+        passed = False
+
+        while True:
+            res3 = _sync_verify_eda(
+                job_id,
+                run_dir,
+                rtl_path,
+                tb_path,
+                tb_module,
+                retry_count=retry_count,
+            )
+            passed = bool(res3.get("passed"))
+            if passed or retry_count >= 3:
+                break
+            res4 = _sync_reflection_repair(
+                job_id,
+                run_dir,
+                rtl_path,
+                tb_path,
+                tb_module,
+                sim_log=res3.get("sim_log", ""),
+                retry_count=retry_count,
+                backend_mode=backend_mode,
+                remote_url=remote_url,
+                api_key=api_key,
+                api_model=api_model,
+                generator_override=generator_override,
+            )
+            retry_count = int(res4.get("retry_count", retry_count + 1))
+            rtl_path = res4.get("rtl_path", rtl_path)
+
+        _sync_generate_diagrams(
+            job_id,
+            run_dir,
+            rtl_path,
+            module_name,
+            passed=passed,
+            tb_path=tb_path,
+        )
+        return get_job(job_id) or {"job_id": job_id, "passed": passed}
+    except Exception as exc:
+        update_job(
+            job_id,
+            status="error",
+            step_label=f"Lỗi pipeline: {exc}",
+        )
+        return {"job_id": job_id, "status": "error", "error": str(exc)}
+
+
+# In-memory transient secrets cache keyed by job_id (never written to disk/Elasticsearch)
+_TRANSIENT_SECRETS: Dict[str, Dict[str, str]] = {}
+_SECRETS_LOCK = threading.Lock()
+
+
+def set_transient_job_config(job_id: str, **cfg: str) -> None:
+    with _SECRETS_LOCK:
+        _TRANSIENT_SECRETS[job_id] = {k: str(v or "") for k, v in cfg.items()}
+
+
+def pop_transient_job_config(job_id: str) -> Dict[str, str]:
+    with _SECRETS_LOCK:
+        return _TRANSIENT_SECRETS.pop(job_id, {})
+
+
+def get_transient_job_config(job_id: str) -> Dict[str, str]:
+    with _SECRETS_LOCK:
+        return dict(_TRANSIENT_SECRETS.get(job_id, {}))
+
+
+def build_worker(grpc_address: str = "localhost:26500"):
+    if not HAS_PYZEEBE:
+        raise RuntimeError("pyzeebe chưa được cài đặt trong môi trường Python này.")
+    channel = create_insecure_channel(grpc_address=grpc_address)
+    worker = ZeebeWorker(channel)
+
+    @worker.task(task_type="spec-analyzer")
+    async def handle_spec_analyzer(job_id: str, prompt: str) -> Dict[str, Any]:
+        job = get_job(job_id) or {}
+        cfg = get_transient_job_config(job_id)
+        res = await asyncio.to_thread(
+            _sync_analyze_spec,
+            job_id,
+            prompt,
+            cfg.get("backend_mode") or job.get("backend_mode", "auto"),
+            cfg.get("remote_url") or job.get("remote_url", ""),
+            cfg.get("api_key", ""),
+            cfg.get("api_model", ""),
+            cfg.get("custom_tb", ""),
+            cfg.get("tb_top", ""),
+        )
+        if res.get("rejected"):
+            pop_transient_job_config(job_id)
+        return res
+
+    @worker.task(task_type="verilog-generator")
+    async def handle_verilog_generator(
+        job_id: str, run_dir: str, module_name: str
+    ) -> Dict[str, Any]:
+        job = get_job(job_id) or {}
+        cfg = get_transient_job_config(job_id)
+        return await asyncio.to_thread(
+            _sync_generate_verilog,
+            job_id,
+            run_dir,
+            module_name,
+            cfg.get("backend_mode") or job.get("backend_mode", "auto"),
+            cfg.get("remote_url") or job.get("remote_url", ""),
+            cfg.get("api_key", ""),
+            cfg.get("api_model", ""),
+        )
+
+    @worker.task(task_type="eda-verifier")
+    async def handle_eda_verifier(
+        job_id: str, run_dir: str, rtl_path: str, tb_path: str, tb_module: str, retry_count: int = 0
+    ) -> Dict[str, Any]:
+        return await asyncio.to_thread(
+            _sync_verify_eda, job_id, run_dir, rtl_path, tb_path, tb_module, retry_count
+        )
+
+    @worker.task(task_type="reflection-repair")
+    async def handle_reflection_repair(
+        job_id: str,
+        run_dir: str,
+        rtl_path: str,
+        tb_path: str,
+        tb_module: str,
+        sim_log: str = "",
+        retry_count: int = 0,
+    ) -> Dict[str, Any]:
+        job = get_job(job_id) or {}
+        cfg = get_transient_job_config(job_id)
+        return await asyncio.to_thread(
+            _sync_reflection_repair,
+            job_id,
+            run_dir,
+            rtl_path,
+            tb_path,
+            tb_module,
+            sim_log,
+            retry_count,
+            cfg.get("backend_mode") or job.get("backend_mode", "auto"),
+            cfg.get("remote_url") or job.get("remote_url", ""),
+            cfg.get("api_key", ""),
+            cfg.get("api_model", ""),
+        )
+
+    @worker.task(task_type="diagram-generator")
+    async def handle_diagram_generator(
+        job_id: str, run_dir: str, rtl_path: str, module_name: str, passed: bool = False, tb_path: str = ""
+    ) -> Dict[str, Any]:
+        try:
+            return await asyncio.to_thread(
+                _sync_generate_diagrams, job_id, run_dir, rtl_path, module_name, passed, tb_path
+            )
+        finally:
+            pop_transient_job_config(job_id)
+
+    return worker
+
+
+async def main() -> None:
+    grpc_addr = os.environ.get("ZEEBE_ADDRESS", "localhost:26500")
+    print(f"[Camunda Worker] Connecting to Zeebe at {grpc_addr}...")
+    worker = build_worker(grpc_addr)
+    await worker.work()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

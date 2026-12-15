@@ -25,8 +25,14 @@ from design_contract import (
     validate_contract,
 )
 from flywheel import record_verified_run
-from local_api import checkpoint_path, serve
+from local_api import checkpoint_path, default_adapter_for, serve
 from model_flow import ROOT, INSTRUCTION, OutputLimitError, api_generate, configure_console, evaluate, make_prompt, retrieve, write_json
+from python_ref_oracle import (
+    PYTHON_REF_FOR_HEADER_PLAN,
+    PYTHON_REF_PLAN,
+    reconcile_python_ref_oracle,
+    render_handshake_testbench,
+)
 from spec_analyzer import remove_vietnamese_accents
 
 _Q_FILLER = {
@@ -219,6 +225,107 @@ def _is_long_horizon_request(prompt_text: str) -> bool:
     return False
 
 
+def _parse_json_reply(reply: str):
+    """Strip markdown fences or surrounding prose before parsing JSON output from LLM."""
+    plan_text = (reply or "").strip()
+    m_fence = re.search(r"```(?:json)?\s*\n?(.*?)```", plan_text, flags=re.S | re.I)
+    if m_fence:
+        plan_text = m_fence.group(1).strip()
+    elif not plan_text.startswith("{"):
+        s_idx, e_idx = plan_text.find("{"), plan_text.rfind("}")
+        if s_idx != -1 and e_idx > s_idx:
+            plan_text = plan_text[s_idx : e_idx + 1]
+    return json.loads(plan_text)
+
+
+def _is_oracle_fastpath_request(prompt_text: str) -> bool:
+    """Detect well-specified requests covered by deterministic Python Oracles so planning extracts
+    ONLY the compact module interface (~150 tokens) instead of generating 1,400 tokens of hand-computed JSON vectors.
+    """
+    p_fold = remove_vietnamese_accents(prompt_text).lower()
+    if len(p_fold) < 60 or not re.search(r"\b(?:clk|clock|rst|reset|rst_n|port|dau vao|ngo vao|bang cong)\b", p_fold):
+        return False
+
+    # 1. Sync FIFO (not async / dual-clock)
+    if re.search(r"\bfifo\b|hang doi", p_fold) and not re.search(r"\basyn\w*\b|bat dong bo|2\s*clock", p_fold):
+        return True
+    # 2. Up/Down counter (without parallel load)
+    if re.search(r"len[_ ]?xuong|up[- _/]?down|(?:tang|len)[^.;\n]{0,25}(?:giam|xuong)", p_fold) and not re.search(r"\b(?:load|nap)\b", p_fold):
+        return True
+    # 3. Async-reset binary counter
+    if (
+        re.search(r"asynchronous|bat dong bo|khong dong bo|async reset", p_fold)
+        and re.search(r"\b(?:bo dem|mach dem|dem|counter)\b", p_fold)
+        and not re.search(r"\b(?:gray|bcd|mod)\b", p_fold)
+    ):
+        return True
+    # 4. UART TX 8-N-1 (1 bit/cycle)
+    if (
+        re.search(r"\buart\b|\b8[- ]?n[- ]?1\b|\btx_serial\b", p_fold)
+        and not re.search(r"\buart[_\s]*rx\b|\bbo thu\b|\brx_serial\b|\brx_data\b|\bparity\b", p_fold)
+        and not re.search(r"\b(?:300|1200|2400|4800|9600|19200|38400|57600|115200|\d+\s*div|chia\s*(?:tan|he so)\s*[2-9]|clks_per_bit\s*[:=]\s*[2-9])\b", p_fold)
+    ):
+        return True
+    # 5. 1-way Traffic Light (exclude intersection/sensor traffic lights)
+    if (
+        re.search(r"den giao thong|traffic light", p_fold)
+        and not re.search(r"sensor|cam bien|nga tu|main street|duong phu|duong chinh", p_fold)
+    ):
+        return True
+    # 6. N-digit Password Door Lock with explicit arrow sequence
+    if (
+        re.search(r"khoa\s*(?:cua|so|ma)|mat khau|password|safe\s*lock|digital\s*lock|combination\s*lock", p_fold)
+        and re.search(r"\d+(?:\s*->\s*\d+){2,7}", p_fold)
+    ):
+        return True
+    # 7. Small-cycle Button Debouncer
+    if (
+        re.search(r"debounc|chong\s*(?:doi|rung)|khu\s*rung", p_fold)
+        and not re.search(r"2\s*(?:flip[- ]?flop|ff|tang\s*dong\s*bo)|synchronizer", p_fold)
+    ):
+        return True
+    # 8. LED Blinker
+    if re.search(r"nhap nhay|blink|dao\s*(?:trang thai|ngo ra)?\s*led|toggle\s*led", p_fold):
+        return True
+    # 9. Vending machine with explicit coin denominations / price
+    if re.search(r"ban hang|ban nuoc|vending|lon nuoc", p_fold) and re.search(r"\bgia\b|\b01\b.*\b10\b|\bcoin\b", p_fold):
+        return True
+    # 10. Sequence Detector with explicit bit sequence
+    if re.search(r"chuoi(?:\s+bit)?(?:\s+noi tiep)?\s+['\"]?[01]{3,8}['\"]?|sequence\s+['\"]?[01]{3,8}['\"]?", p_fold):
+        return True
+    # 11. Priority Encoder
+    if re.search(r"priority encoder|ma hoa uu tien", p_fold):
+        return True
+    # 12. Barrel Shifter / Rotator
+    if re.search(r"barrel.?shifter|dich vong|xoay tron|rotator", p_fold):
+        return True
+    # 13. Standard 8-Operation ALU
+    if re.search(r"\balu\b|so hoc va logic", p_fold) and re.search(r"\bopcode\b", p_fold) and re.search(r"3'b000|\b000\b", p_fold):
+        return True
+    return False
+
+
+def _is_python_ref_fastpath_request(prompt_text: str) -> bool:
+    """Detect detailed hardware specs outside the fixed Tier-1 Oracles (including multi-cycle start/done
+    handshakes) so planning synthesizes a compact Python golden reference instead of manual JSON tables.
+    """
+    if _is_long_horizon_request(prompt_text):
+        return False
+    p_fold = remove_vietnamese_accents(prompt_text).lower()
+    has_ports = bool(
+        re.search(
+            r"bang cong|port list|\|\s*input\s*\||\b(?:clk|clock)\b.*\b(?:output|ngo ra|dau ra)\b|\b(?:ngo vao|dau vao|inputs?)\b.*\b(?:ngo ra|dau ra|outputs?)\b",
+            p_fold,
+            flags=re.S,
+        )
+    )
+    if len(p_fold) >= 120 and has_ports:
+        return True
+    if len(p_fold) >= 60 and re.search(r"\bstart\b", p_fold) and re.search(r"\bdone\b", p_fold):
+        return True
+    return False
+
+
 def plan_design(prompt, generate, run, report, external_bench=False):
     if not external_bench and _is_long_horizon_request(prompt):
         try:
@@ -228,7 +335,7 @@ def plan_design(prompt, generate, run, report, external_bench=False):
                 fb_reply, fb_usage = generate(prompt, INTERFACE_ONLY_PLAN, True)
             report["planning_usage"].append(fb_usage)
             (run / "plan-1-long-horizon.txt").write_text(fb_reply, encoding="utf-8")
-            fb_obj = json.loads(fb_reply)
+            fb_obj = _parse_json_reply(fb_reply)
             if isinstance(fb_obj, dict) and not fb_obj.get("questions"):
                 _normalize_plan_header(fb_obj, prompt)
                 _align_user_port_names(fb_obj, prompt)
@@ -242,7 +349,9 @@ def plan_design(prompt, generate, run, report, external_bench=False):
             pass
 
     correction = ""
-    instructions = PLAN
+    fast_oracle = (not external_bench) and _is_oracle_fastpath_request(prompt)
+    fast_pyref = (not external_bench) and (not fast_oracle) and _is_python_ref_fastpath_request(prompt)
+    instructions = INTERFACE_ONLY_PLAN if fast_oracle else (PYTHON_REF_PLAN if fast_pyref else PLAN)
     if external_bench:
         instructions = """Extract the Verilog interface from the latest hardware request. An independent testbench already exists.
 Return a JSON object with top, behavior, inputs and outputs (maps of port names to unsigned bit widths),
@@ -270,7 +379,7 @@ If the required behavior is ambiguous ask a short question in Vietnamese in {"qu
         report["planning_usage"].append(usage)
         (run / f"plan-{attempt}.txt").write_text(reply, encoding="utf-8")
         try:
-            plan = json.loads(reply)
+            plan = _parse_json_reply(reply)
             if isinstance(plan, dict) and plan.get("questions"):
                 questions = plan["questions"]
                 if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
@@ -341,25 +450,7 @@ If the required behavior is ambiguous ask a short question in Vietnamese in {"qu
             if isinstance(clock, dict) and isinstance(clock.get("name"), str) and isinstance(plan.get("cases"), list):
                 clk_port = clock["name"]
                 active_clk_val = 0 if clock.get("edge") == "negedge" else 1
-                # If planner explicitly alternated clk=0 and clk=1 half-cycles, keep active-edge cycles before popping clk
-                if clk_port not in plan.get("outputs", {}):
-                    clk_vals = [
-                        cs["in"].get(clk_port)
-                        for cs in plan["cases"]
-                        if isinstance(cs, dict) and isinstance(cs.get("in"), dict) and clk_port in cs["in"]
-                    ]
-                    if 0 in clk_vals and 1 in clk_vals:
-                        active_only = [
-                            cs for cs in plan["cases"]
-                            if not (isinstance(cs, dict) and isinstance(cs.get("in"), dict) and cs["in"].get(clk_port) == (1 - active_clk_val))
-                        ]
-                        if len(active_only) >= 2:
-                            plan["cases"] = active_only
-                    for item in plan["cases"]:
-                        if isinstance(item, dict) and isinstance(item.get("in"), dict):
-                            item["in"].pop(clk_port, None)
                 record_sync_reset(plan, prompt)
-                # Enforce explicit reset output values stated in the prompt's reset clause (e.g. `rst=1 đưa ... unlock=0`)
                 r_sig = plan.get("synchronous_reset") or (
                     plan["asynchronous_reset"].get("name") if isinstance(plan.get("asynchronous_reset"), dict) else None
                 )
@@ -368,6 +459,31 @@ If the required behavior is ambiguous ask a short question in Vietnamese in {"qu
                     if (not plan.get("synchronous_reset") and isinstance(plan.get("asynchronous_reset"), dict) and plan["asynchronous_reset"].get("edge") == "negedge")
                     else 1
                 )
+                # Only drop idle half-cycle rows when planner strictly used binary {0, 1} clk toggling
+                # (NOT cycle indices like 0, 1, 2, 3, 4) AND dropping them preserves reset initialization.
+                if clk_port not in plan.get("outputs", {}):
+                    clk_vals = [
+                        cs["in"].get(clk_port)
+                        for cs in plan["cases"]
+                        if isinstance(cs, dict) and isinstance(cs.get("in"), dict) and clk_port in cs["in"]
+                    ]
+                    if set(clk_vals) == {0, 1}:
+                        active_only = [
+                            cs for cs in plan["cases"]
+                            if not (isinstance(cs, dict) and isinstance(cs.get("in"), dict) and cs["in"].get(clk_port) == (1 - active_clk_val))
+                        ]
+                        had_reset = bool(
+                            r_sig and any(isinstance(cs, dict) and isinstance(cs.get("in"), dict) and cs["in"].get(r_sig) == r_act for cs in plan["cases"])
+                        )
+                        keeps_reset = bool(
+                            not had_reset or any(isinstance(cs, dict) and isinstance(cs.get("in"), dict) and cs["in"].get(r_sig) == r_act for cs in active_only)
+                        )
+                        if len(active_only) >= 2 and keeps_reset:
+                            plan["cases"] = active_only
+                    for item in plan["cases"]:
+                        if isinstance(item, dict) and isinstance(item.get("in"), dict):
+                            item["in"].pop(clk_port, None)
+                # Enforce explicit reset output values stated in the prompt's reset clause (e.g. `rst=1 đưa ... unlock=0`)
                 if r_sig and isinstance(plan.get("outputs"), dict):
                     rst_clause_m = re.search(r"reset[^.;\n]*", prompt, re.I)
                     if rst_clause_m:
@@ -413,10 +529,38 @@ If the required behavior is ambiguous ask a short question in Vietnamese in {"qu
                                 continue
                         cleaned_cases.append(cur)
                     plan["cases"] = cleaned_cases
+            if isinstance(plan, dict) and plan.get("python_ref") and not report.get("oracle_reconciled"):
+                try:
+                    if reconcile_python_ref_oracle(plan, prompt):
+                        report["oracle_reconciled"] = True
+                        report["oracle_source"] = plan.get("oracle_source", "python_ref")
+                        if fast_pyref:
+                            report["plan_fastpath"] = True
+                except ValueError as py_err:
+                    if fast_pyref and failures == 0:
+                        raise ValueError(f"python_ref error: {py_err}") from py_err
+                    if fast_pyref:
+                        fast_pyref = False
+                        instructions = PLAN
+                    raise
+
+            if (
+                (fast_oracle or fast_pyref)
+                and isinstance(plan, dict)
+                and not plan.get("cases")
+                and plan.get("verification_mode") not in ("smoke_vectors", "python_handshake")
+            ):
+                fast_oracle = False
+                fast_pyref = False
+                instructions = PLAN
+                correction = ""
+                continue
             validate_contract(plan, external_bench=external_bench)
             record_sync_reset(plan, prompt)
             if report.get("oracle_reconciled"):
                 plan["oracle_reconciled"] = True
+                if fast_oracle or fast_pyref:
+                    report["plan_fastpath"] = True
             return plan, prompt
         except (ValueError, json.JSONDecodeError) as err:
             failures += 1
@@ -441,7 +585,7 @@ If the required behavior is ambiguous ask a short question in Vietnamese in {"qu
                     fb_reply, fb_usage = generate(prompt, INTERFACE_ONLY_PLAN, True)
                 report["planning_usage"].append(fb_usage)
                 (run / f"plan-{attempt}-fallback.txt").write_text(fb_reply, encoding="utf-8")
-                fb_obj = json.loads(fb_reply)
+                fb_obj = _parse_json_reply(fb_reply)
                 if isinstance(fb_obj, dict) and not fb_obj.get("questions"):
                     _normalize_plan_header(fb_obj, prompt)
                     _align_user_port_names(fb_obj, prompt)
@@ -468,6 +612,35 @@ If the required behavior is ambiguous ask a short question in Vietnamese in {"qu
                     return probe, prompt
                 except ValueError:
                     pass
+            # Try general sandboxed Python Golden Reference rescue before falling back to smoke_vectors!
+            try:
+                attempt += 1
+                hdr_json = json.dumps(
+                    {k: best_header.get(k) for k in ("top", "behavior", "inputs", "outputs", "clock", "synchronous_reset", "asynchronous_reset")},
+                    ensure_ascii=False,
+                )
+                hdr_prompt = prompt + "\nAgreed interface JSON:\n" + hdr_json
+                try:
+                    py_reply, py_usage = generate(hdr_prompt, PYTHON_REF_FOR_HEADER_PLAN, True, temperature=0.0)
+                except TypeError:
+                    py_reply, py_usage = generate(hdr_prompt, PYTHON_REF_FOR_HEADER_PLAN, True)
+                report["planning_usage"].append(py_usage)
+                (run / f"plan-{attempt}-pyref-rescue.txt").write_text(py_reply, encoding="utf-8")
+                py_obj = _parse_json_reply(py_reply)
+                if isinstance(py_obj, dict) and py_obj.get("python_ref"):
+                    py_probe = dict(best_header)
+                    for k in ("ref_mode", "handshake", "python_ref", "stimuli"):
+                        if k in py_obj:
+                            py_probe[k] = py_obj[k]
+                    if reconcile_python_ref_oracle(py_probe, prompt):
+                        record_sync_reset(py_probe, prompt)
+                        report["oracle_reconciled"] = True
+                        report["oracle_source"] = py_probe.get("oracle_source", "python_ref")
+                        report["plan_fallback"] = "python_ref_rescue"
+                        py_probe["oracle_reconciled"] = True
+                        return py_probe, prompt
+            except (Exception, StopIteration):
+                pass
             best_header["cases"] = []
             best_header["verification_mode"] = "smoke_vectors"
             record_sync_reset(best_header, prompt)
@@ -525,9 +698,9 @@ def main(argv=None):
     if args.ask_key:
         os.environ["OPENAI_API_KEY"] = getpass.getpass("OpenAI API key: ").strip()
     mode = args.mode
-    adapter = args.adapter or os.getenv("TKLLS_RTL_LORA")
+    adapter = args.adapter or os.getenv("TKLLS_RTL_LORA") or default_adapter_for(args.qwen)
     if mode == "auto":
-        mode = "api-rag" if os.getenv("OPENAI_API_KEY") and not adapter else "qwen-rag"
+        mode = "api-rag" if os.getenv("OPENAI_API_KEY") and not (args.adapter or os.getenv("TKLLS_RTL_LORA")) else "qwen-rag"
     if args.adapter and mode != "qwen-rag":
         p.error("--adapter dùng với --mode qwen-rag.")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -544,7 +717,7 @@ def main(argv=None):
         if args.contract and args.plan_only:
             service = nullcontext(None)
         elif mode == "qwen-rag":
-            service = serve(args.qwen, args.gpu_layers, run, args.adapter)
+            service = serve(args.qwen, args.gpu_layers, run, adapter)
         else:
             service = nullcontext(lambda q, ins, obj=False: api_generate(q, args.model, ins, obj))
         with service as generate:
@@ -564,6 +737,9 @@ def main(argv=None):
             if args.tb:
                 shutil.copyfile(args.tb, tb)
                 report["testbench"] = "supplied"
+            elif contract.get("verification_mode") == "python_handshake":
+                tb.write_text(render_handshake_testbench(contract), encoding="ascii")
+                report["testbench"] = "python_handshake_tb"
             elif contract.get("verification_mode") == "smoke_vectors":
                 tb.write_text(render_smoke_testbench(contract), encoding="ascii")
                 report["testbench"] = "smoke_vectors"
@@ -636,12 +812,25 @@ def main(argv=None):
                 is_real_run = args.out.resolve() == (ROOT / "model_runs").resolve()
                 can_ingest_kb = (
                     is_real_run
-                    and report.get("testbench") in ("contract_vectors", "supplied")
+                    and report.get("testbench") in ("contract_vectors", "python_handshake_tb", "supplied")
                     and not report.get("adjudicated")
                 )
                 report["flywheel"] = record_verified_run(
                     run, report, contract=contract, ingest_kb=can_ingest_kb
                 ) if is_real_run else {"recorded": False, "ingested_to_kb": False, "repair_pairs": 0}
+                if report.get("adjudicated"):
+                    print(
+                        "[CẢNH BÁO] Mạch vượt qua bằng chế độ dự phòng (consensus_smoke_verified, chưa có Oracle). "
+                        "Nên kiểm tra lại logic xung/chu kỳ trong file .v trước khi nạp FPGA.",
+                        flush=True,
+                    )
+                elif report.get("testbench") == "smoke_vectors":
+                    report["verification_warning"] = "smoke_vectors_only"
+                    print(
+                        "[CẢNH BÁO] Mạch mới chỉ vượt qua kiểm tra sơ bộ (smoke_vectors — chống X/Z & kiểm tra reset), "
+                        "CHƯA kiểm chứng đúng chức năng toán học từng chu kỳ. Hãy kiểm tra lại bằng --tb độc lập!",
+                        flush=True,
+                    )
                 print("Mở project trong Quartus:", run / project, flush=True)
             return int(report["status"] != "passed")
     except (OSError, ValueError, RuntimeError, EOFError, subprocess.SubprocessError) as err:

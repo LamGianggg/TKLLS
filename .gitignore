@@ -48,3 +48,12 @@ sim/wlf*
 
 
 knowledge_base/hardware_db_raw_backup.json
+
+# Large local model weights & lab backups (>100 MB GitHub limit)
+BACKUP_*.tar.gz
+training/artifacts/rtl14b-*.gguf
+
+# Stale duplicate folder & transient web jobs
+agent/agent/
+camunda_web/jobs/
+

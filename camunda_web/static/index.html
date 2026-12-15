@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spec2RTL x Camunda 8 — Prompt to Verilog &amp; Diagram</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/verilog.min.js"></script>
+  <style>
+    :root {
+      --cream-bg: #FDFBF0;
+      --periwinkle-header: #89A8D6;
+      --soft-blue: #B6CDE8;
+      --navy-card: #1B3A6B;
+      --navy-deep: #0F2444;
+      --pill-blue: #5A80C4;
+      --pill-blue-hover: #496EB3;
+    }
+
+    body {
+      font-family: 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background-color: var(--cream-bg);
+      color: #0F2444;
+    }
+
+    code, pre, .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .svg-container svg {
+      display: block;
+      margin: 0 auto;
+      height: auto;
+    }
+
+    /* BPMN Step states */
+    .step-card {
+      border: 1.5px solid #9CB8DC;
+      background: #FFFFFF;
+      color: #334E7B;
+      transition: all 0.2s ease;
+    }
+    .step-active {
+      border-color: #2563EB;
+      background: #EFF6FF;
+      color: #1D4ED8;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+      font-weight: 700;
+    }
+    .step-done {
+      border-color: #059669;
+      background: #ECFDF5;
+      color: #047857;
+      font-weight: 600;
+    }
+    .step-reject {
+      border-color: #DC2626;
+      background: #FEF2F2;
+      color: #B91C1C;
+      font-weight: 700;
+    }
+
+    /* Custom toggle switch for use_distilled */
+    .toggle-track {
+      width: 40px;
+      height: 22px;
+      background-color: #0F2444;
+      border: 1.5px solid #5A80C4;
+      border-radius: 9999px;
+      position: relative;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+      flex-shrink: 0;
+    }
+    .toggle-thumb {
+      width: 16px;
+      height: 16px;
+      background-color: #DCE8F7;
+      border-radius: 9999px;
+      position: absolute;
+      top: 1.5px;
+      left: 2px;
+      transition: transform 0.2s ease, background-color 0.2s ease;
+    }
+    input#useDistilled:checked + .toggle-track {
+      background-color: #5A80C4;
+      border-color: #E3EEF9;
+    }
+    input#useDistilled:checked + .toggle-track .toggle-thumb {
+      transform: translateX(17px);
+      background-color: #FFFFFF;
+    }
+
+    /* Subtle scrollbar styling */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(27, 58, 107, 0.28);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(27, 58, 107, 0.45);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Periwinkle Header (#89A8D6) -->
+  <header class="bg-[#89A8D6] sticky top-0 z-30 shadow-sm">
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand: VJU Circular Emblem + Spec2RTL x Camunda 8 Title + Navy Underline -->
+      <div class="flex items-center gap-3.5">
+        <img src="/static/Camumda%20Zeebe.png" alt="Vietnam Japan University Emblem" class="w-14 h-14 flex-shrink-0 rounded-full object-cover border-2 border-white drop-shadow-sm" />
+
+        <div class="flex flex-col">
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F2444] leading-tight">
+            Spec2RTL 14B x Camunda 8
+          </h1>
+          <div class="h-[4px] w-full bg-[#1B3A6B] rounded-full mt-1"></div>
+        </div>
+      </div>
+
+      <!-- Right Controls: Live Engine/AI Status Pills + Upload Spec File Button -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <a id="engineBadge" href="http://localhost:8080" target="_blank" rel="noopener"
+           title="Trạng thái Orchestrator BPMN (bấm để mở Camunda Operate khi chạy Docker)"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 text-[#1B3A6B] text-xs font-bold shadow-sm border border-[#1B3A6B]/20 hover:bg-white transition">
+          <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+          <span>Đang kiểm tra BPMN...</span>
+        </a>
+
+        <span id="aiBadge"
+           title="Trạng thái mô hình Qwen2.5-Coder-14B"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 text-[#1B3A6B] text-xs font-bold shadow-sm border border-[#1B3A6B]/20">
+          <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span>Đang kiểm tra AI...</span>
+        </span>
+
+        <input type="file" id="specFileInput" accept=".txt,.md,.pdf,.docx,.csv,.json,.v,.sv,.log,.yaml,.yml" class="hidden" onchange="handleSpecFileUpload(event)" />
+        <button type="button" id="uploadSpecBtn" onclick="document.getElementById('specFileInput').click()"
+           class="inline-flex items-center justify-center gap-2 px-6 sm:px-8 py-2 rounded-xl bg-[#5A80C4] hover:bg-[#496EB3] active:scale-[0.98] text-white font-extrabold text-sm sm:text-base tracking-wide shadow-sm transition">
+          <span>TẢI YÊU CẦU</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-[1400px] w-full mx-auto px-3 sm:px-6 py-5 sm:py-6 flex-1 flex flex-col">
+    <!-- Soft Blue Main Container (#B6CDE8) -->
+    <div class="bg-[#B6CDE8] rounded-3xl p-4 sm:p-6 shadow-md flex-1 flex flex-col gap-5">
+
+      <!-- Prompt Section: Top Label + Preset Pills + Dark Navy Prompt Card -->
+      <section class="flex flex-col gap-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2.5 px-1">
+          <label for="promptInput" class="text-sm sm:text-base font-bold text-[#0F2444]">
+            Đặc tả mạch số (Prompt tiếng Việt / tiếng Anh)
+          </label>
+          <div class="flex flex-wrap items-center gap-2 text-xs sm:text-[13px]" id="presetBar">
+            <button type="button" onclick="setPreset('counter', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              counter 4-bit
+            </button>
+            <button type="button" onclick="setPreset('alu', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              ALU 4-bit (8-op)
+            </button>
+            <button type="button" onclick="setPreset('traffic', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              Đèn giao thông (FSM)
+            </button>
+            <button type="button" onclick="setPreset('vending', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              Máy bán nước (FSM)
+            </button>
+            <button type="button" onclick="setPreset('fifo', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              FIFO 8x8
+            </button>
+            <button type="button" onclick="setPreset('bcd', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              BCD &rarr; Excess-3
+            </button>
+          </div>
+        </div>
+
+        <!-- Dark Navy Prompt Card (#1B3A6B) -->
+        <div class="bg-[#1B3A6B] rounded-2xl p-3.5 sm:p-4 shadow-md flex flex-col gap-3">
+          <textarea id="promptInput" rows="5"
+            class="w-full rounded-xl bg-white border-2 border-transparent focus:border-[#89A8D6] focus:outline-none p-3.5 text-sm text-[#0F2444] placeholder-slate-400 shadow-inner resize-y leading-relaxed"
+            placeholder="Ví dụ: Thiết kế module dem_len_xuong_4bit tại cạnh lên clk 50 MHz, reset đồng bộ rst=1 đưa q 4 bit về 0, en=0 giữ nguyên, en=1 đếm tăng khi up=1 và giảm khi up=0."></textarea>
+
+          <!-- Collapsible Custom Testbench Drawer -->
+          <div id="customTbDrawer" class="hidden rounded-xl bg-[#0F2444] border border-[#5A80C4]/50 p-3 flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[#DCE8F7]">
+              <span class="font-semibold">Custom Testbench Độc Lập (--tb tuỳ chọn)</span>
+              <div class="flex items-center gap-2">
+                <input type="text" id="tbTopInput" placeholder="Top TB (vd: tb_dem)"
+                  class="px-2.5 py-1 rounded-lg bg-[#1B3A6B] border border-[#5A80C4]/60 text-white placeholder-slate-400 text-xs w-40 focus:outline-none" />
+                <input type="file" id="tbFileInput" accept=".v,.sv,.txt" class="hidden" onchange="handleTbFileUpload(event)" />
+                <button type="button" onclick="document.getElementById('tbFileInput').click()"
+                  class="px-3 py-1 rounded-lg bg-[#5A80C4] hover:bg-[#496EB3] text-white font-semibold transition">
+                  Tải file .v
+                </button>
+                <button type="button" onclick="clearCustomTb()"
+                  class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 transition">
+                  Xóa TB
+                </button>
+              </div>
+            </div>
+            <textarea id="customTbInput" rows="4"
+              class="w-full rounded-lg bg-white text-[#0F2444] p-2.5 text-xs font-mono focus:outline-none resize-y"
+              placeholder="// Dán hoặc tải lên module Testbench Verilog riêng nếu muốn bỏ qua Testbench tự sinh..."></textarea>
+          </div>
+
+          <!-- Controls Row: 3-Mode AI Switcher + Custom TB Toggle + RUN Button -->
+          <div class="flex flex-wrap items-center justify-between gap-3 px-0.5">
+            <div class="flex flex-wrap items-center gap-2.5 text-xs text-[#DCE8F7]">
+              <label for="backendMode" class="font-semibold text-white">AI Backend:</label>
+              <select id="backendMode" onchange="onBackendModeChange()"
+                class="rounded-lg bg-[#0F2444] border border-[#5A80C4] text-white px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:border-white">
+                <option value="auto">Tự động (Ưu tiên GPU Lab vLLM)</option>
+                <option value="remote_vllm">Lab GPU vLLM 14B</option>
+                <option value="local_gguf">Local Offline GGUF 14B</option>
+                <option value="openai_api">Cloud OpenAI API</option>
+              </select>
+
+              <div id="remoteUrlWrap" class="flex items-center gap-1.5">
+                <input id="remoteUrlInput" type="text" value="http://127.0.0.1:18080"
+                  onchange="checkHealth()"
+                  title="URL server vLLM GPU Lab (qua SSH tunnel hoặc LAN)"
+                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-[#E3EEF9] px-2.5 py-1.5 text-xs font-mono w-48 focus:outline-none focus:border-white" />
+              </div>
+
+              <div id="openaiWrap" class="hidden flex items-center gap-1.5">
+                <input id="apiKeyInput" type="password" placeholder="sk-... (tuỳ chọn nếu đã set ENV)"
+                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2.5 py-1.5 text-xs font-mono w-44 focus:outline-none" />
+                <input id="apiModelInput" type="text" value="gpt-4o-mini" placeholder="Model"
+                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2.5 py-1.5 text-xs font-mono w-28 focus:outline-none" />
+              </div>
+
+              <button type="button" id="toggleTbBtn" onclick="toggleCustomTbDrawer()"
+                class="px-3 py-1.5 rounded-lg bg-[#0F2444] hover:bg-[#5A80C4]/40 border border-[#5A80C4]/70 text-[#E3EEF9] font-semibold transition">
+                + Custom Testbench (.v)
+              </button>
+            </div>
+
+            <!-- RUN Pill Button -->
+            <button id="runBtn" type="button" onclick="startGeneration()"
+              class="inline-flex items-center justify-center gap-2.5 px-7 sm:px-9 py-2 rounded-xl bg-[#5A80C4] hover:bg-[#496EB3] active:scale-[0.98] disabled:opacity-55 disabled:cursor-not-allowed text-white font-extrabold text-base tracking-wide shadow transition">
+              <span class="w-6 h-6 rounded-full bg-white text-[#1B3A6B] flex items-center justify-center shadow-sm">
+                <svg class="w-3.5 h-3.5 translate-x-[0.5px]" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M4.2 2.8a.75.75 0 0 1 .77-.04l8.5 5.2a.75.75 0 0 1 0 1.28l-8.5 5.2A.75.75 0 0 1 3.8 13.8V3.4a.75.75 0 0 1 .4-.6Z" />
+                </svg>
+              </span>
+              <span id="runBtnText">RUN</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Camunda BPMN Pipeline Stepper -->
+      <section id="pipelineSection" class="hidden bg-white/85 backdrop-blur border border-[#89A8D6] rounded-2xl p-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-[#1B3A6B]">BPMN Pipeline Progress</span>
+            <span id="processKeyBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-[#1B3A6B] text-white font-mono"></span>
+            <span id="backendResolvedBadge" class="hidden text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-[#1B3A6B] font-mono border border-slate-300"></span>
+          </div>
+          <span id="statusText" class="text-xs font-bold text-[#2563EB]">Đang khởi tạo...</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+          <div id="step_Task_AnalyzeSpec" class="step-card rounded-xl p-2.5 text-center">1. Spec, Guard &amp; Oracle</div>
+          <div id="step_Task_GenerateVerilog" class="step-card rounded-xl p-2.5 text-center">2. RAG + 14B RTL</div>
+          <div id="step_Task_VerifyEDA" class="step-card rounded-xl p-2.5 text-center">3. Linter &amp; Mô phỏng</div>
+          <div id="step_Task_ReflectionRepair" class="step-card rounded-xl p-2.5 text-center">4. Reflection Repair</div>
+          <div id="step_Task_GenerateDiagrams" class="step-card rounded-xl p-2.5 text-center">5. Sơ đồ, Wave &amp; Quartus</div>
+        </div>
+        <div id="rejectAlert" class="hidden mt-3 p-3 rounded-xl bg-red-50 border border-red-300 text-xs font-medium text-red-800"></div>
+        <div id="warnAlert" class="hidden mt-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs font-medium text-amber-800"></div>
+      </section>
+
+      <!-- Two Side-by-Side Output Cards -->
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-5 flex-1">
+
+        <!-- Left Output Card: Diagrams + Waveform -->
+        <div class="bg-white rounded-2xl shadow-md flex flex-col overflow-hidden h-[520px] lg:h-[560px] border border-[#89A8D6]/60">
+          <!-- Navy Card Header (#1B3A6B) -->
+          <div class="bg-[#1B3A6B] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <button type="button" onclick="switchDiagramTab('svg')" id="dtab_svg"
+                class="px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm transition">
+                Sơ đồ logic (SVG)
+              </button>
+              <button type="button" onclick="switchDiagramTab('block')" id="dtab_block"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                Sơ đồ khối
+              </button>
+              <button type="button" onclick="switchDiagramTab('fsm')" id="dtab_fsm"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                Sơ đồ FSM
+              </button>
+              <button type="button" onclick="switchDiagramTab('wave')" id="dtab_wave"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                Waveform
+              </button>
+            </div>
+
+            <!-- Zoom Controls -->
+            <div class="flex items-center gap-1 text-xs">
+              <button type="button" onclick="zoomSvg(1.2)" title="Phóng to"
+                class="px-2.5 py-1 rounded-full bg-[#0F2444] hover:bg-[#5A80C4] text-white font-bold transition">+</button>
+              <button type="button" onclick="zoomSvg(0.8)" title="Thu nhỏ"
+                class="px-2.5 py-1 rounded-full bg-[#0F2444] hover:bg-[#5A80C4] text-white font-bold transition">-</button>
+              <button type="button" onclick="resetZoom()" title="Kích thước gốc"
+                class="px-2.5 py-1 rounded-full bg-[#0F2444] hover:bg-[#5A80C4] text-white font-semibold transition">100%</button>
+            </div>
+          </div>
+
+          <!-- Left Viewport -->
+          <div class="p-4 flex-1 min-h-0 overflow-auto bg-white text-slate-900" id="diagramViewport">
+            <div id="diagram_svg" class="svg-container w-full min-h-full text-slate-500 text-sm">
+              <div class="py-16 text-center">Chưa có sơ đồ. Hãy nhập prompt hoặc chọn preset rồi bấm <strong>RUN</strong>.</div>
+            </div>
+            <div id="diagram_block" class="hidden svg-container w-full min-h-full text-slate-500 text-sm"></div>
+            <div id="diagram_fsm" class="hidden svg-container w-full min-h-full text-slate-500 text-sm"></div>
+            <div id="diagram_wave" class="hidden w-full min-h-full bg-white text-slate-900 rounded-xl p-3 overflow-auto"></div>
+          </div>
+        </div>
+
+        <!-- Right Output Card: Verilog RTL + TestBench + Log + Downloads -->
+        <div class="bg-white rounded-2xl shadow-md flex flex-col overflow-hidden h-[520px] lg:h-[560px] border border-[#1B3A6B]">
+          <!-- Navy Card Header (#1B3A6B) -->
+          <div class="bg-[#1B3A6B] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <button type="button" onclick="switchCodeTab('rtl')" id="ctab_rtl"
+                class="px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm transition">
+                Verilog RTL
+              </button>
+              <button type="button" onclick="switchCodeTab('tb')" id="ctab_tb"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                TestBench
+              </button>
+              <button type="button" onclick="switchCodeTab('log')" id="ctab_log"
+                class="px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition">
+                Log Mô Phỏng
+              </button>
+            </div>
+
+            <!-- Copy, PASS/FAIL, Verification, PPA Badges, and Artifact Downloads -->
+            <div class="flex flex-wrap items-center gap-1.5 text-xs" id="downloadBar">
+              <span id="simBadge" class="hidden px-2.5 py-1 rounded-full font-bold"></span>
+              <span id="verifyBadge" class="hidden px-2.5 py-1 rounded-full font-bold"></span>
+              <span id="ppaBadge" class="hidden px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 font-semibold"></span>
+              <span id="timeBadge" class="hidden px-2.5 py-1 rounded-full bg-slate-200 text-slate-800 font-mono font-semibold"></span>
+              <button type="button" id="copyBtn" onclick="copyCode()"
+                class="px-3 py-1 rounded-full bg-[#0F2444] hover:bg-[#5A80C4] text-white font-semibold transition">
+                Copy
+              </button>
+              <a id="dlAll" href="#" class="hidden px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-bold transition">Tải toàn bộ (.zip)</a>
+              <a id="dlVerilog" href="#" class="hidden px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition">.v</a>
+              <a id="dlSvg" href="#" class="hidden px-2.5 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition">.svg</a>
+              <a id="dlBdf" href="#" class="hidden px-2.5 py-1 rounded-full bg-amber-600 hover:bg-amber-500 text-white font-bold transition">.bdf</a>
+              <a id="dlVcd" href="#" class="hidden px-2.5 py-1 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition">.vcd</a>
+            </div>
+          </div>
+
+          <!-- Right Code / Log Viewport -->
+          <div class="flex-1 min-h-0 overflow-auto bg-white text-slate-900 p-4 text-xs leading-relaxed">
+            <pre id="panel_rtl" class="m-0"><code id="code_rtl" class="language-verilog !bg-white !text-slate-900">// Code Verilog RTL sẽ hiển thị tại đây...</code></pre>
+            <pre id="panel_tb" class="hidden m-0"><code id="code_tb" class="language-verilog !bg-white !text-slate-900">// TestBench sẽ hiển thị tại đây...</code></pre>
+            <pre id="panel_log" class="hidden m-0 text-slate-900 whitespace-pre-wrap font-mono"></pre>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <script>
+    mermaid.initialize({ startOnLoad: false, theme: "default", securityLevel: "loose" });
+
+    const PRESETS = {
+      counter: `Thiết kế module dem_len_xuong_4bit tại cạnh lên clk 50 MHz, reset đồng bộ rst=1 đưa q 4 bit về 0, en=0 giữ nguyên, en=1 đếm tăng khi up=1 và giảm khi up=0.`,
+      alu: `Thiết kế module alu_4bit tại cạnh lên clk, reset đồng bộ rst=1 đưa alu_out 4-bit về 0. Đầu vào: clk, rst, [3:0] a, b, [2:0] opcode. Đầu ra: [3:0] alu_out, output wire zero (assign zero = (alu_out == 4'd0)). Opcode: 3'b000: a+b, 3'b001: a-b, 3'b010: a&b, 3'b011: a|b, 3'b100: a^b, 3'b101: ~a, 3'b110: a<<1, 3'b111: a>>1.`,
+      traffic: `Thiết kế bộ điều khiển đèn giao thông 1 chiều (module traffic_light) có clk 50 MHz, reset đồng bộ rst=1 về trạng thái ĐỎ (red=1, yellow=0, green=0). Đầu ra 1-bit: red, yellow, green. Chu trình lặp theo chu kỳ clock: 3 chu kỳ XANH -> 1 chu kỳ VÀNG -> 2 chu kỳ ĐỎ.`,
+      vending: `Thiết kế máy bán nước tự động (module vending_machine) giá 15k (00=0, 01=5k, 10=10k). Đầu vào: clk, rst (reset đồng bộ = 1 đưa state và đầu ra về 0), [1:0] coin. Đầu ra: dispense, change. Khi tổng đủ 15k thì dispense=1 trong 1 chu kỳ; nếu dư 20k thì dispense=1 và change=1 rồi reset về 0.`,
+      fifo: `Thiết kế bộ nhớ đệm FIFO đồng bộ fifo_syn độ sâu 8 (8 phần tử 8-bit) tại cạnh lên clk, reset đồng bộ rst=1 làm rỗng FIFO (count=0, empty=1, full=0, data_out=0). Đầu vào: clk, rst, wr_en, rd_en, [7:0] data_in. Đầu ra: [7:0] data_out, full, empty.`,
+      bcd: `Thiết kế mạch tổ hợp chuyển đổi mã bcd_to_excess3 nhận đầu vào 4-bit bcd [3:0] và xuất ra đầu ra 4-bit excess3 [3:0] = bcd + 3 đối với các mã BCD hợp lệ 0..9 (với 10..15 giữ nguyên 0).`
+    };
+
+    const DIAGRAM_TAB_ACTIVE = "px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm transition";
+    const DIAGRAM_TAB_INACTIVE = "px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition";
+    const CODE_TAB_ACTIVE = "px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm transition";
+    const CODE_TAB_INACTIVE = "px-3.5 py-1.5 rounded-full bg-[#070B14] hover:bg-slate-800 text-white font-semibold transition";
+
+    let currentJobId = null;
+    let pollTimer = null;
+    let pollActive = false;
+    let activeRunSeq = 0;
+    let svgScale = 1.0;
+    let waveZoom = 1.0;
+    let lastWaveformData = null;
+    let lastRtlCode = "";
+    let lastTbCode = "";
+    let lastSimLog = "";
+    let activeDiagramTab = "svg";
+    let activeCodeTab = "rtl";
+    let userClickedDiagramTab = false;
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function setPreset(key, btnEl) {
+      document.getElementById("promptInput").value = PRESETS[key] || "";
+      document.querySelectorAll(".preset-btn").forEach(b => {
+        b.className = "preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition";
+      });
+      if (btnEl) {
+        btnEl.className = "preset-btn px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm ring-2 ring-white/80 transition";
+      }
+    }
+
+    function onBackendModeChange() {
+      const mode = document.getElementById("backendMode").value;
+      document.getElementById("remoteUrlWrap").classList.toggle("hidden", mode !== "auto" && mode !== "remote_vllm");
+      document.getElementById("openaiWrap").classList.toggle("hidden", mode !== "openai_api");
+    }
+
+    function toggleCustomTbDrawer() {
+      const drawer = document.getElementById("customTbDrawer");
+      drawer.classList.toggle("hidden");
+    }
+
+    function clearCustomTb() {
+      document.getElementById("customTbInput").value = "";
+      document.getElementById("tbTopInput").value = "";
+    }
+
+    function handleTbFileUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        document.getElementById("customTbInput").value = String(reader.result || "");
+        document.getElementById("customTbDrawer").classList.remove("hidden");
+      };
+      reader.readAsText(file);
+      event.target.value = "";
+    }
+
+    async function checkHealth() {
+      try {
+        const rUrl = (document.getElementById("remoteUrlInput").value || "").trim();
+        const qs = rUrl ? `?remote_url=${encodeURIComponent(rUrl)}` : "";
+        const res = await fetch(`/api/health${qs}`);
+        if (!res.ok) return;
+        const h = await res.json();
+
+        const engEl = document.getElementById("engineBadge");
+        if (h.engine_mode === "camunda_zeebe") {
+          engEl.href = h.operate_url || "http://localhost:8080";
+          engEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>Camunda 8 Zeebe + Operate</span>`;
+        } else {
+          engEl.removeAttribute("href");
+          engEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-500"></span><span>Embedded BPMN (Portable)</span>`;
+        }
+
+        const aiEl = document.getElementById("aiBadge");
+        if (h.remote_vllm && h.remote_vllm.ok) {
+          aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>vLLM 14B Online</span>`;
+        } else if (h.local_gguf && h.local_gguf.ok) {
+          aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-500"></span><span>Local 14B GGUF</span>`;
+        } else if (h.openai_configured) {
+          aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-500"></span><span>OpenAI Cloud Ready</span>`;
+        } else {
+          aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>Chưa kết nối GPU / GGUF</span>`;
+        }
+      } catch (e) {
+        // ignore health check errors
+      }
+    }
+
+    async function handleSpecFileUpload(event) {
+      const input = event.target;
+      const file = input.files && input.files[0];
+      if (!file) return;
+
+      const btn = document.getElementById("uploadSpecBtn");
+      const oldText = btn ? btn.textContent : "TẢI YÊU CẦU";
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "ĐANG ĐỌC FILE...";
+      }
+
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/upload-spec", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.detail || "Không đọc được file yêu cầu.");
+          return;
+        }
+        document.getElementById("promptInput").value = data.text || "";
+        document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("preset-active"));
+      } catch (e) {
+        alert("Lỗi khi tải file lên backend: " + e);
+      } finally {
+        input.value = "";
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = oldText;
+        }
+      }
+    }
+
+    function switchDiagramTab(tab, fromUser = true) {
+      if (fromUser) userClickedDiagramTab = true;
+      activeDiagramTab = tab;
+      ["svg", "block", "fsm", "wave"].forEach(t => {
+        document.getElementById(`diagram_${t}`).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById(`dtab_${t}`);
+        btn.className = t === tab ? DIAGRAM_TAB_ACTIVE : DIAGRAM_TAB_INACTIVE;
+      });
+      const vp = document.getElementById("diagramViewport");
+      vp.classList.remove("bg-[#0B1528]");
+      vp.classList.add("bg-white");
+      if (tab !== "wave") {
+        fitSvgToContainer(tab);
+      }
+    }
+
+    function switchCodeTab(tab) {
+      activeCodeTab = tab;
+      ["rtl", "tb", "log"].forEach(t => {
+        document.getElementById(`panel_${t}`).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById(`ctab_${t}`);
+        btn.className = t === tab ? CODE_TAB_ACTIVE : CODE_TAB_INACTIVE;
+      });
+    }
+
+    function fitSvgToContainer(tab = activeDiagramTab) {
+      const containerId = tab === "block" ? "diagram_block" : (tab === "fsm" ? "diagram_fsm" : "diagram_svg");
+      const el = document.querySelector(`#${containerId} svg`);
+      if (!el) return;
+
+      // Ensure viewBox exists so SVG scales cleanly without clipping
+      if (!el.getAttribute("viewBox")) {
+        let w = parseFloat(el.getAttribute("width"));
+        let h = parseFloat(el.getAttribute("height"));
+        if (!w || !h) {
+          try {
+            const bbox = el.getBBox();
+            if (bbox && bbox.width > 0 && bbox.height > 0) {
+              el.setAttribute("viewBox", `${bbox.x} ${bbox.y} ${bbox.width} ${bbox.height}`);
+            }
+          } catch (_) {
+            // ignore if hidden
+          }
+        }
+        if (!el.getAttribute("viewBox")) {
+          const rect = el.getBoundingClientRect();
+          w = w || rect.width || 800;
+          h = h || rect.height || 600;
+          el.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        }
+      }
+
+      const vb = (el.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+      const vbW = (vb.length === 4 && vb[2] > 0) ? vb[2] : 800;
+      const vbH = (vb.length === 4 && vb[3] > 0) ? vb[3] : 600;
+
+      const vp = document.getElementById("diagramViewport");
+      const availW = Math.max((vp && vp.clientWidth > 64 ? vp.clientWidth - 32 : 600), 200);
+      const availH = Math.max((vp && vp.clientHeight > 64 ? vp.clientHeight - 32 : 440), 200);
+
+      // Fit within both viewport width and height at 100%, capping extreme upscaling on small diagrams
+      const baseScale = Math.min(availW / vbW, availH / vbH, 2.5);
+      const fitW = Math.max(1, Math.round(vbW * baseScale * svgScale));
+      const fitH = Math.max(1, Math.round(vbH * baseScale * svgScale));
+
+      el.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      el.removeAttribute("width");
+      el.removeAttribute("height");
+      el.style.maxWidth = "none";
+      el.style.width = `${fitW}px`;
+      el.style.height = `${fitH}px`;
+    }
+
+    function zoomSvg(factor) {
+      if (activeDiagramTab === "wave") {
+        waveZoom = Math.max(0.5, Math.min(8.0, waveZoom * factor));
+        if (lastWaveformData) renderWaveform(lastWaveformData);
+        return;
+      }
+      svgScale = Math.max(0.3, Math.min(3.0, svgScale * factor));
+      fitSvgToContainer(activeDiagramTab);
+    }
+
+    function resetZoom() {
+      if (activeDiagramTab === "wave") {
+        waveZoom = 1.0;
+        if (lastWaveformData) renderWaveform(lastWaveformData);
+        return;
+      }
+      svgScale = 1.0;
+      fitSvgToContainer(activeDiagramTab);
+    }
+
+    function binToHex(binStr) {
+      if (!binStr || /[xz]/i.test(binStr)) return binStr;
+      try {
+        return "0x" + parseInt(binStr, 2).toString(16).toUpperCase();
+      } catch {
+        return binStr;
+      }
+    }
+
+    function valueAtTime(transitions, t) {
+      if (!transitions || !transitions.length) return "x";
+      let val = transitions[0][1];
+      for (const [ts, v] of transitions) {
+        if (ts <= t) val = v;
+        else break;
+      }
+      return val;
+    }
+
+    function renderWaveform(wf) {
+      const container = document.getElementById("diagram_wave");
+      if (!wf || !wf.signals || wf.signals.length === 0) {
+        container.innerHTML = `<div class="text-slate-500 text-sm p-4">Chưa có dữ liệu Waveform (.vcd).</div>`;
+        return;
+      }
+
+      const signals = wf.signals;
+      const endTime = Math.max(wf.end_time || 10, 1);
+      const labelW = 150;
+      const valW = 72;
+      const rowH = 34;
+      const topH = 28;
+      const plotW = Math.max(520, Math.round(620 * waveZoom));
+      const totalW = labelW + valW + plotW + 20;
+      const totalH = topH + signals.length * rowH + 12;
+
+      let svg = `<svg width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" style="font-family: Consolas, 'Courier New', monospace; font-size: 12px; text-rendering: geometricPrecision;" class="select-none" id="waveSvg">`;
+      svg += `<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="#ffffff" />`;
+
+      // Time ruler + dashed gridlines (Quartus II light style)
+      const ticks = 8;
+      for (let i = 0; i <= ticks; i++) {
+        const t = Math.round((endTime * i) / ticks);
+        const x = Math.round(labelW + valW + (plotW * i) / ticks);
+        svg += `<line x1="${x}" y1="${topH - 6}" x2="${x}" y2="${totalH}" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2,3" shape-rendering="crispEdges" />`;
+        svg += `<text x="${x}" y="${topH - 10}" fill="#475569" text-anchor="middle">${t}</text>`;
+      }
+      svg += `<line x1="${labelW + valW}" y1="${topH}" x2="${labelW + valW}" y2="${totalH}" stroke="#2563eb" stroke-width="1.2" />`;
+
+      signals.forEach((sig, idx) => {
+        const yTop = topH + idx * rowH;
+        const yMid = yTop + rowH / 2;
+        const yHigh = yTop + 6;
+        const yLow = yTop + rowH - 6;
+
+        svg += `<rect x="0" y="${yTop}" width="${totalW}" height="${rowH}" fill="${idx % 2 === 0 ? '#f8fafc' : '#ffffff'}" />`;
+        svg += `<line x1="0" y1="${yTop + rowH}" x2="${totalW}" y2="${yTop + rowH}" stroke="#e2e8f0" stroke-width="1" />`;
+        svg += `<text x="8" y="${yMid + 4}" fill="#0f172a" font-weight="600">${escapeHtml(sig.name)}</text>`;
+        svg += `<text id="wval_${idx}" x="${labelW + valW - 8}" y="${yMid + 4}" fill="#1d4ed8" font-weight="600" text-anchor="end">-</text>`;
+
+        const trans = Array.isArray(sig.transitions) ? sig.transitions : [];
+        if (trans.length === 0) return;
+
+        if (sig.width === 1) {
+          let d = "";
+          let prevY = yLow;
+          trans.forEach(([t, v], k) => {
+            const x = labelW + valW + (t / endTime) * plotW;
+            const y = v === "1" ? yHigh : (v === "0" ? yLow : yMid);
+            if (k === 0) {
+              d += `M ${x} ${y}`;
+            } else {
+              d += ` L ${x} ${prevY} L ${x} ${y}`;
+            }
+            prevY = y;
+          });
+          d += ` L ${labelW + valW + plotW} ${prevY}`;
+          svg += `<path d="${d}" fill="none" stroke="#0f172a" stroke-width="1.8" />`;
+        } else {
+          for (let k = 0; k < trans.length; k++) {
+            const t0 = trans[k][0];
+            const val = trans[k][1];
+            const t1 = k + 1 < trans.length ? trans[k + 1][0] : endTime;
+            const x0 = labelW + valW + (t0 / endTime) * plotW;
+            const x1 = labelW + valW + (t1 / endTime) * plotW;
+            const w = x1 - x0;
+            if (w < 1) continue;
+            const slant = Math.min(4, w / 3);
+            const pts = `${x0},${yMid} ${x0 + slant},${yHigh} ${x1 - slant},${yHigh} ${x1},${yMid} ${x1 - slant},${yLow} ${x0 + slant},${yLow}`;
+            const isUnknown = /[xz]/i.test(val);
+            const color = isUnknown ? "#dc2626" : "#0369a1";
+            const fill = isUnknown ? "rgba(220,38,38,0.08)" : "rgba(14,165,233,0.10)";
+            svg += `<polygon points="${pts}" fill="${fill}" stroke="${color}" stroke-width="1.3" />`;
+            if (w > 26) {
+              svg += `<text x="${Math.round((x0 + x1) / 2)}" y="${Math.round(yMid + 4)}" fill="#0f172a" font-weight="600" text-anchor="middle">${escapeHtml(binToHex(val))}</text>`;
+            }
+          }
+        }
+      });
+
+      svg += `<line id="waveCursor" x1="-10" y1="${topH}" x2="-10" y2="${totalH}" stroke="#ea580c" stroke-width="1.3" stroke-dasharray="3,3" />`;
+      svg += `</svg>`;
+
+      container.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 mb-2">
+          <span>Timescale: <strong class="text-slate-900">${escapeHtml(wf.timescale || "1ns")}</strong> | End: <strong class="text-slate-900">${endTime}</strong> | Signals: <strong class="text-slate-900">${signals.length}</strong></span>
+          <span id="waveCursorTime" class="text-orange-600 font-semibold font-mono">Hover để xem giá trị tại thời điểm t</span>
+        </div>
+        <div class="overflow-auto border border-slate-200 rounded">${svg}</div>
+      `;
+
+      const waveSvg = document.getElementById("waveSvg");
+      const cursorLine = document.getElementById("waveCursor");
+      const cursorLabel = document.getElementById("waveCursorTime");
+      if (!waveSvg) return;
+
+      waveSvg.addEventListener("mousemove", (e) => {
+        const rect = waveSvg.getBoundingClientRect();
+        if (!rect.width) return;
+        const mx = ((e.clientX - rect.left) / rect.width) * totalW;
+        const plotStart = labelW + valW;
+        if (mx < plotStart || mx > plotStart + plotW) return;
+        const t = Math.round(((mx - plotStart) / plotW) * endTime);
+        cursorLine.setAttribute("x1", mx.toFixed(1));
+        cursorLine.setAttribute("x2", mx.toFixed(1));
+        cursorLabel.textContent = `t = ${t} (${wf.timescale || "1ns"})`;
+        signals.forEach((sig, idx) => {
+          const val = valueAtTime(sig.transitions, t);
+          const el = document.getElementById(`wval_${idx}`);
+          if (el) el.textContent = sig.width === 1 ? val : binToHex(val);
+        });
+      });
+
+      waveSvg.addEventListener("mouseleave", () => {
+        cursorLine.setAttribute("x1", "-10");
+        cursorLine.setAttribute("x2", "-10");
+        cursorLabel.textContent = "Hover để xem giá trị tại thời điểm t";
+      });
+    }
+
+    async function copyCode() {
+      const id = activeCodeTab === "rtl" ? "code_rtl" : (activeCodeTab === "tb" ? "code_tb" : "panel_log");
+      const text = document.getElementById(id).textContent || "";
+      const btn = document.getElementById("copyBtn");
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+        if (btn) {
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+        }
+      } catch (e) {
+        console.error("Copy failed:", e);
+      }
+    }
+
+    function stopPolling() {
+      pollActive = false;
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function setRunButtonState(running) {
+      const btn = document.getElementById("runBtn");
+      const txt = document.getElementById("runBtnText");
+      btn.disabled = running;
+      txt.textContent = running ? "RUNNING..." : "RUN";
+    }
+
+    function resetJobOutputs() {
+      svgScale = 1.0;
+      waveZoom = 1.0;
+      lastWaveformData = null;
+      lastRtlCode = "";
+      lastTbCode = "";
+      lastSimLog = "";
+      userClickedDiagramTab = false;
+
+      document.getElementById("rejectAlert").classList.add("hidden");
+      document.getElementById("rejectAlert").textContent = "";
+      document.getElementById("warnAlert").classList.add("hidden");
+      document.getElementById("warnAlert").textContent = "";
+      document.getElementById("backendResolvedBadge").classList.add("hidden");
+      document.getElementById("backendResolvedBadge").textContent = "";
+      ["simBadge", "verifyBadge", "ppaBadge", "timeBadge"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add("hidden");
+      });
+      ["dlAll", "dlVerilog", "dlSvg", "dlBdf", "dlVcd"].forEach(id => {
+        const a = document.getElementById(id);
+        a.classList.add("hidden");
+        a.href = "#";
+      });
+
+      const steps = [
+        "Task_AnalyzeSpec",
+        "Task_GenerateVerilog",
+        "Task_VerifyEDA",
+        "Task_ReflectionRepair",
+        "Task_GenerateDiagrams"
+      ];
+      steps.forEach(s => {
+        document.getElementById(`step_${s}`).className = "step-card rounded-xl p-2.5 text-center";
+      });
+
+      document.getElementById("statusText").textContent = "Đang khởi tạo...";
+      document.getElementById("diagram_svg").innerHTML = `<span class="text-slate-500 text-sm">Đang chạy BPMN Workflow và tổng hợp sơ đồ...</span>`;
+      document.getElementById("diagram_block").innerHTML = `<span class="text-slate-500 text-sm">Đang chờ sinh sơ đồ khối...</span>`;
+      document.getElementById("diagram_fsm").innerHTML = `<span class="text-slate-500 text-sm">Đang chờ phân tích FSM...</span>`;
+      document.getElementById("diagram_wave").innerHTML = `<div class="text-slate-500 text-sm p-4">Đang chờ dữ liệu mô phỏng (.vcd)...</div>`;
+
+      const rtlEl = document.getElementById("code_rtl");
+      rtlEl.textContent = "// Đang sinh Verilog RTL...";
+      delete rtlEl.dataset.highlighted;
+      const tbEl = document.getElementById("code_tb");
+      tbEl.textContent = "// Đang sinh TestBench...";
+      delete tbEl.dataset.highlighted;
+      document.getElementById("panel_log").textContent = "";
+    }
+
+    async function startGeneration() {
+      const prompt = document.getElementById("promptInput").value.trim();
+      if (!prompt) {
+        alert("Vui lòng nhập prompt mô tả mạch số!");
+        return;
+      }
+
+      stopPolling();
+      const myRunSeq = ++activeRunSeq;
+      setRunButtonState(true);
+      document.getElementById("pipelineSection").classList.remove("hidden");
+      resetJobOutputs();
+
+      const backendMode = document.getElementById("backendMode").value;
+      const remoteUrl = (document.getElementById("remoteUrlInput").value || "").trim();
+      const apiKey = (document.getElementById("apiKeyInput").value || "").trim();
+      const apiModel = (document.getElementById("apiModelInput").value || "").trim();
+      const customTb = (document.getElementById("customTbInput").value || "").trim();
+      const tbTop = (document.getElementById("tbTopInput").value || "").trim();
+
+      try {
+        const res = await fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt,
+            backend_mode: backendMode,
+            remote_url: remoteUrl,
+            api_key: apiKey,
+            api_model: apiModel,
+            custom_tb: customTb,
+            tb_top: tbTop,
+            use_distilled: true
+          })
+        });
+        const data = await res.json();
+        if (myRunSeq !== activeRunSeq) return;
+
+        if (!res.ok) {
+          alert(data.detail || "Lỗi khởi tạo BPMN Process");
+          setRunButtonState(false);
+          return;
+        }
+        currentJobId = data.job_id;
+        const prefix = data.engine_mode === "camunda_zeebe" ? "Camunda #" : "BPMN #";
+        document.getElementById("processKeyBadge").textContent = `${prefix}${data.process_instance_key}`;
+        pollActive = true;
+        pollStatus(myRunSeq);
+      } catch (e) {
+        if (myRunSeq !== activeRunSeq) return;
+        alert("Không thể kết nối Backend: " + e);
+        setRunButtonState(false);
+      }
+    }
+
+    async function renderMermaid(containerId, code, emptyMsg) {
+      const el = document.getElementById(containerId);
+      if (!code) {
+        el.innerHTML = `<span class="text-slate-500 text-sm">${escapeHtml(emptyMsg)}</span>`;
+        return;
+      }
+      try {
+        const uid = "mmd_" + containerId + "_" + Date.now();
+        const { svg } = await mermaid.render(uid, code);
+        el.innerHTML = svg;
+        const tabKey = containerId === "diagram_block" ? "block" : "fsm";
+        fitSvgToContainer(tabKey);
+      } catch (err) {
+        el.innerHTML = `<pre class="text-xs text-red-600 p-2 whitespace-pre-wrap">${escapeHtml(code)}</pre>`;
+      }
+    }
+
+    function scheduleNextPoll(runSeq) {
+      if (!pollActive || runSeq !== activeRunSeq) return;
+      pollTimer = setTimeout(() => pollStatus(runSeq), 1000);
+    }
+
+    async function pollStatus(runSeq = activeRunSeq) {
+      if (!pollActive || !currentJobId || runSeq !== activeRunSeq) return;
+      try {
+        const res = await fetch(`/api/status/${currentJobId}`);
+        if (!res.ok) {
+          scheduleNextPoll(runSeq);
+          return;
+        }
+        const job = await res.json();
+        if (!pollActive || runSeq !== activeRunSeq) return;
+
+        document.getElementById("statusText").textContent = job.step_label || job.status;
+        if (job.backend_resolved) {
+          const brEl = document.getElementById("backendResolvedBadge");
+          brEl.textContent = job.backend_resolved;
+          brEl.classList.remove("hidden");
+        }
+
+        const steps = [
+          "Task_AnalyzeSpec",
+          "Task_GenerateVerilog",
+          "Task_VerifyEDA",
+          "Task_ReflectionRepair",
+          "Task_GenerateDiagrams"
+        ];
+        const history = job.steps_history || [];
+        steps.forEach(s => {
+          const el = document.getElementById(`step_${s}`);
+          el.className = "step-card rounded-xl p-2.5 text-center";
+          if (job.rejected && s === "Task_AnalyzeSpec") {
+            el.classList.add("step-reject");
+          } else if (job.current_step === s && job.status === "running") {
+            el.classList.add("step-active");
+          } else if (history.includes(s)) {
+            el.classList.add("step-done");
+          }
+        });
+
+        if (job.verilog_code && job.verilog_code !== lastRtlCode) {
+          lastRtlCode = job.verilog_code;
+          const rtlEl = document.getElementById("code_rtl");
+          rtlEl.textContent = job.verilog_code;
+          delete rtlEl.dataset.highlighted;
+          hljs.highlightElement(rtlEl);
+        }
+        if (job.testbench_code && job.testbench_code !== lastTbCode) {
+          lastTbCode = job.testbench_code;
+          const tbEl = document.getElementById("code_tb");
+          tbEl.textContent = job.testbench_code;
+          delete tbEl.dataset.highlighted;
+          hljs.highlightElement(tbEl);
+        }
+        if (job.sim_log && job.sim_log !== lastSimLog) {
+          lastSimLog = job.sim_log;
+          document.getElementById("panel_log").textContent = job.sim_log;
+        }
+
+        if (job.rejected || job.status === "rejected") {
+          stopPolling();
+          setRunButtonState(false);
+          const rej = document.getElementById("rejectAlert");
+          rej.textContent = `Domain Guard từ chối (${job.category || "UNSUPPORTED"}): ${job.rejected_reason || job.step_label || "Spec không hợp lệ"}`;
+          rej.classList.remove("hidden");
+          return;
+        }
+
+        if (job.status === "completed" || job.status === "completed_with_warnings" || job.status === "error") {
+          stopPolling();
+          setRunButtonState(false);
+
+          if (job.status === "error") {
+            const rej = document.getElementById("rejectAlert");
+            rej.textContent = `Lỗi thực thi: ${job.step_label || "Pipeline error"}`;
+            rej.classList.remove("hidden");
+          }
+
+          if (job.verification_warning) {
+            const warn = document.getElementById("warnAlert");
+            warn.textContent = `Cảnh báo kiểm thử: ${job.verification_warning}`;
+            warn.classList.remove("hidden");
+          }
+
+          const simBadge = document.getElementById("simBadge");
+          simBadge.classList.remove("hidden");
+          if (job.passed) {
+            simBadge.className = "px-2.5 py-1 rounded-full font-bold bg-emerald-600 text-white";
+            simBadge.textContent = `PASS (${job.retry_count || 0} retry)`;
+          } else {
+            simBadge.className = "px-2.5 py-1 rounded-full font-bold bg-amber-500 text-[#0F2444]";
+            simBadge.textContent = `FAIL / CHECK LOG`;
+          }
+
+          if (job.verification_badge) {
+            const vb = document.getElementById("verifyBadge");
+            vb.classList.remove("hidden");
+            const isSmoke = job.testbench_mode === "smoke_vectors";
+            const isStrong = ["Deterministic Oracle", "Python Ref Oracle", "Python Handshake Oracle", "Supplied TB"].includes(job.verification_badge);
+            vb.className = isSmoke
+              ? "px-2.5 py-1 rounded-full font-bold bg-amber-100 text-amber-900 border border-amber-400"
+              : (isStrong
+                  ? "px-2.5 py-1 rounded-full font-bold bg-emerald-100 text-emerald-900 border border-emerald-400"
+                  : "px-2.5 py-1 rounded-full font-semibold bg-slate-100 text-slate-800");
+            vb.textContent = job.verification_badge;
+          }
+
+          if (job.ppa && (job.ppa.logic_elements !== undefined || job.ppa.pins !== undefined)) {
+            const pb = document.getElementById("ppaBadge");
+            const le = job.ppa.logic_elements ?? "?";
+            const ff = job.ppa.registers ?? "?";
+            const pins = job.ppa.pins ?? "?";
+            pb.textContent = `LE: ${le} | FF: ${ff} | Pins: ${pins}`;
+            pb.classList.remove("hidden");
+          }
+
+          if (job.elapsed_sec !== null && job.elapsed_sec !== undefined) {
+            const tb = document.getElementById("timeBadge");
+            tb.textContent = `${job.elapsed_sec}s`;
+            tb.classList.remove("hidden");
+          }
+
+          if (job.logic_svg) {
+            document.getElementById("diagram_svg").innerHTML = job.logic_svg;
+            svgScale = 1.0;
+            fitSvgToContainer("svg");
+            const dlSvg = document.getElementById("dlSvg");
+            dlSvg.href = `/api/download/${currentJobId}/svg`;
+            dlSvg.classList.remove("hidden");
+          } else {
+            document.getElementById("diagram_svg").innerHTML =
+              `<span class="text-amber-700 text-sm p-4">${escapeHtml(job.logic_svg_error || "Không tạo được SVG Yosys (hãy xem tab Waveform hoặc Sơ đồ khối).")}</span>`;
+          }
+
+          await renderMermaid("diagram_block", job.mermaid_block, "Chưa có sơ đồ khối.");
+          if (runSeq !== activeRunSeq) return;
+          await renderMermaid("diagram_fsm", job.mermaid_fsm, "Mạch này không sử dụng cấu trúc FSM (case state).");
+          if (runSeq !== activeRunSeq) return;
+          lastWaveformData = job.waveform_data || null;
+          renderWaveform(lastWaveformData);
+
+          if (!userClickedDiagramTab && !job.logic_svg) {
+            const hasWave = lastWaveformData && Array.isArray(lastWaveformData.signals) && lastWaveformData.signals.length > 0;
+            if (hasWave) {
+              switchDiagramTab("wave", false);
+            } else if (job.mermaid_block) {
+              switchDiagramTab("block", false);
+            }
+          }
+
+          if (job.verilog_code) {
+            const dlAll = document.getElementById("dlAll");
+            dlAll.href = `/api/download/${currentJobId}/all`;
+            dlAll.classList.remove("hidden");
+
+            const dlV = document.getElementById("dlVerilog");
+            dlV.href = `/api/download/${currentJobId}/verilog`;
+            dlV.classList.remove("hidden");
+          }
+          if (job.bdf_path) {
+            const dlBdf = document.getElementById("dlBdf");
+            dlBdf.href = `/api/download/${currentJobId}/bdf`;
+            dlBdf.classList.remove("hidden");
+          }
+          if (job.vcd_path) {
+            const dlVcd = document.getElementById("dlVcd");
+            dlVcd.href = `/api/download/${currentJobId}/vcd`;
+            dlVcd.classList.remove("hidden");
+          }
+          return;
+        }
+
+        scheduleNextPoll(runSeq);
+      } catch (e) {
+        console.error(e);
+        scheduleNextPoll(runSeq);
+      }
+    }
+
+    window.addEventListener("resize", () => {
+      if (activeDiagramTab !== "wave") {
+        fitSvgToContainer(activeDiagramTab);
+      }
+    });
+
+    checkHealth();
+    setInterval(checkHealth, 10000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "benchmark_heldout": 76,
+  "sft_stage1_easy": 1715,
+  "sft_stage2_hard": 3091,
+  "sft_all_train": 4656,
+  "val_rtl": 150,
+  "sft_repair": 21,
+  "sft_planner": 34,
+  "orpo_prompts": 1200,
+  "grpo_prompts": 800,
+  "blocked_leakage_hashes": 464,
+  "stripped_verified_prefix": 19
+}

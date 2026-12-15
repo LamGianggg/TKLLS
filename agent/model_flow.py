@@ -413,7 +413,46 @@ def reflection_diagnostic(code: str, log: str, contract: dict | None = None) -> 
                     f"Do NOT transition to an intermediate terminal state before asserting '{sig_name}'! "
                     f"Assert '{sig_name} <= 1'b1' directly on the transition edge when the condition is met and reset state to idle in the same clock edge."
                 )
+            if code:
+                clean_code = VerilogLinter.strip_comments(code)
+                nba_regs = set(re.findall(r"(?:^|[;:\s)])([A-Za-z_][A-Za-z0-9_]*)\s*<=", clean_code, flags=re.M))
+                for m_rhs in re.finditer(rf"(?:^|[;:\s)])({re.escape(sig_name)})\s*<=\s*([^;]+);", clean_code, flags=re.M):
+                    rhs = m_rhs.group(2).strip()
+                    refs = {tok for tok in re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b", rhs) if tok in nba_regs and tok != sig_name}
+                    if refs:
+                        trace_lines.append(
+                            f"NBA 1-CYCLE LAG BUG: '{sig_name} <= {rhs}' inside always @(posedge clk) reads the OLD pre-edge value of {sorted(refs)}! "
+                            f"Declare 'output wire {sig_name}' and compute it combinationally ('assign {sig_name} = ...') OR compute it from combinational next-state variables."
+                        )
+                        break
             notes.append("\n".join(trace_lines))
+
+    if log and isinstance(contract, dict) and contract.get("verification_mode") == "python_handshake":
+        m_tx = re.search(r"SPEC2RTL_FAIL\s+tx=(\d+)\s+(.*)", log)
+        hs = contract.get("handshake") or {}
+        txs = hs.get("transactions") or []
+        if m_tx:
+            tx_idx = int(m_tx.group(1))
+            detail = m_tx.group(2).strip()
+            hs_lines = [f"Handshake transaction {tx_idx} failed ({detail}):"]
+            if 1 <= tx_idx <= len(txs):
+                t_item = txs[tx_idx - 1]
+                hs_lines.append(
+                    f"  tx {tx_idx}: start=1 with inputs={t_item.get('in')} -> expected outputs={t_item.get('out')}"
+                )
+            start_p = hs.get("start", "start")
+            done_p = hs.get("done", "done")
+            max_lat = hs.get("max_latency", 16)
+            if "done_pulses=0" in detail:
+                hs_lines.append(
+                    f"HANDSHAKE FIX: '{done_p}' was NEVER pulsed within {max_lat} cycles after '{start_p}=1'! "
+                    f"Latch input operands on '{start_p}=1', assert '{done_p} <= 1'b1' for 1 cycle upon completion, and clear busy <= 1'b0."
+                )
+            elif "done_pulses=" in detail:
+                hs_lines.append(
+                    f"HANDSHAKE FIX: '{done_p}' must be a SINGLE 1-clock-cycle pulse! Default '{done_p} <= 1'b0' in IDLE and every cycle except the single completion cycle."
+                )
+            notes.append("\n".join(hs_lines))
 
     if log and re.search(r"Incomprehensible case expression|Malformed statement", log, re.I):
         notes.append(
@@ -424,6 +463,12 @@ def reflection_diagnostic(code: str, log: str, contract: dict | None = None) -> 
         notes.append(
             "Bit-width truncation detected in localparam/constant (e.g. assigning 4 to a 2-bit localparam wraps to 0!). "
             "Widen state/localparam registers or remove unnecessary extra states."
+        )
+
+    if log and re.search(r"Variable declaration in unnamed block requires SystemVerilog|requires SystemVerilog", log, re.I):
+        notes.append(
+            "Verilog-2001 syntax error: do NOT declare 'reg', 'wire', or 'integer' inside an 'always', 'if', 'else', or unnamed 'begin...end' block. "
+            "Move all internal reg/integer declarations to module scope right after the port list."
         )
 
     rst_note = reset_diagnostic(code, contract)

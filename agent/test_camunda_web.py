@@ -1,0 +1,286 @@
+"""Unit and integration tests for camunda_web (Domain Guard, EDA discovery, Dual-Mode BPMN, FastAPI)."""
+
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+AGENT_DIR = ROOT / "agent"
+WEB_DIR = ROOT / "camunda_web"
+for p in (str(ROOT), str(AGENT_DIR), str(WEB_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from spec_analyzer import SpecAnalyzer
+import eda_env
+import job_store
+import worker
+
+
+class TestDomainGuard(unittest.TestCase):
+    def test_rejects_analog_phy_irrelevant(self):
+        cases = [
+            ("Thiết kế mạch op-amp khuếch đại vi sai analog băng thông rộng", "ANALOG_AMS"),
+            ("Design a 16Gbps PCIe PHY SerDes transceiver macro", "HIGH_SPEED_PHY"),
+            ("Hướng dẫn công thức nấu phở bò Hà Nội ngon chuẩn vị", "IRRELEVANT_INPUT"),
+        ]
+        for text, expected_cat in cases:
+            analyzer = SpecAnalyzer(text)
+            rejected, cat, reason = analyzer.check_unsupported_domain()
+            self.assertTrue(rejected, f"Should reject: {text}")
+            self.assertEqual(cat, expected_cat)
+            self.assertTrue(bool(reason))
+
+    def test_accepts_valid_digital_specs(self):
+        prompts = [
+            "Thiết kế bộ đếm lên xuống 4-bit có clk, rst đồng bộ, en và up",
+            "Thiết kế bộ nhớ FIFO đồng bộ 8x8 với wr_en, rd_en",
+            "Chuyển đổi mã BCD 4-bit sang Excess-3",
+            "Design 4-bit shift-and-add multiplier with start and done signals",
+            "Phát hiện sườn lên pulse detector với clk và in",
+        ]
+        for text in prompts:
+            analyzer = SpecAnalyzer(text)
+            rejected, cat, _ = analyzer.check_unsupported_domain()
+            self.assertFalse(rejected, f"Should accept '{text}', got {cat}")
+
+
+class TestEdaEnvAndJobStore(unittest.TestCase):
+    def test_setup_eda_path_discovers_iverilog(self):
+        tools = eda_env.setup_eda_path()
+        self.assertTrue(tools.get("iverilog"), f"Expected iverilog on machine, got {tools}")
+        self.assertTrue(tools.get("vvp"), f"Expected vvp on machine, got {tools}")
+
+    def test_job_store_crud_and_secret_scrubbing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"CAMUNDA_JOBS_DIR": tmp}):
+                job_store.create_job(
+                    "job_old",
+                    "prompt old",
+                    backend_mode="openai_api",
+                    api_key="sk-secret-must-not-save",
+                )
+                job_store.create_job("job_new", "prompt new", module_name="counter_4bit")
+                j_old = job_store.get_job("job_old")
+                self.assertIsNotNone(j_old)
+                self.assertNotIn("api_key", j_old)
+                raw_json = (Path(tmp) / "job_old.json").read_text(encoding="utf-8")
+                self.assertNotIn("sk-secret-must-not-save", raw_json)
+
+                job_store.update_job("job_new", current_step="Task_AnalyzeSpec", passed=True)
+                listing = job_store.list_jobs(limit=10)
+                self.assertEqual(len(listing), 2)
+                ids = {x["job_id"] for x in listing}
+                self.assertEqual(ids, {"job_old", "job_new"})
+
+
+class TestEmbeddedBpmnWorkflow(unittest.TestCase):
+    def test_embedded_domain_guard_rejects_early(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            jobs_dir = str(Path(tmp) / "jobs")
+            runs_dir = str(Path(tmp) / "runs")
+            with patch.dict(os.environ, {"CAMUNDA_JOBS_DIR": jobs_dir, "CAMUNDA_RUNS_DIR": runs_dir}):
+                prompt = "Thiết kế op-amp analog khuếch đại vi sai"
+                job_store.create_job("rej1", prompt, engine_mode="embedded_bpmn")
+                res = worker.run_embedded_workflow("rej1", prompt)
+                self.assertTrue(res.get("rejected"))
+                saved = job_store.get_job("rej1")
+                self.assertEqual(saved["status"], "rejected")
+                self.assertEqual(saved["current_step"], "EndEvent_Rejected")
+                self.assertEqual(saved["category"], "ANALOG_AMS")
+
+    def test_embedded_full_5_stage_repair_loop_and_quartus_wave(self):
+        prompt = (
+            "Thiết kế bộ đếm lên 4-bit mini_up_cnt tại cạnh lên clk 50 MHz, "
+            "reset đồng bộ rst=1 đưa q [3:0] về 0, en=1 thì tăng q thêm 1."
+        )
+        plan_json = json.dumps(
+            {
+                "top": "mini_up_cnt",
+                "behavior": "4-bit synchronous up counter with active-high sync reset",
+                "inputs": {"clk": 1, "rst": 1, "en": 1},
+                "outputs": {"q": 4},
+                "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+                "synchronous_reset": "rst",
+                "cases": [
+                    {"in": {"rst": 1, "en": 0}, "out": {"q": 0}},
+                    {"in": {"rst": 0, "en": 1}, "out": {"q": 1}},
+                    {"in": {"rst": 0, "en": 1}, "out": {"q": 2}},
+                    {"in": {"rst": 0, "en": 0}, "out": {"q": 2}},
+                ],
+            }
+        )
+        broken_rtl = """module mini_up_cnt(
+    input wire clk,
+    input wire rst,
+    input wire en,
+    output reg [3:0] q
+);
+always @(posedge clk) begin
+    if (rst) q <= 4'd0;
+    else if (en) q <= 4'd0;
+end
+endmodule
+"""
+        fixed_rtl = """module mini_up_cnt(
+    input wire clk,
+    input wire rst,
+    input wire en,
+    output reg [3:0] q
+);
+always @(posedge clk) begin
+    if (rst) q <= 4'd0;
+    else if (en) q <= q + 4'd1;
+end
+endmodule
+"""
+        calls = {"gen": 0}
+
+        def fake_generate(prompt_arg, instructions="", json_output=False, adapter_scale=1.0, temperature=0.0):
+            if json_output:
+                return plan_json, {"total_tokens": 50}
+            calls["gen"] += 1
+            if calls["gen"] == 1:
+                return f"```verilog\n{broken_rtl}```", {"total_tokens": 60}
+            return f"```verilog\n{fixed_rtl}```", {"total_tokens": 60}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            jobs_dir = str(Path(tmp) / "jobs")
+            runs_dir = str(Path(tmp) / "runs")
+            with patch.dict(os.environ, {"CAMUNDA_JOBS_DIR": jobs_dir, "CAMUNDA_RUNS_DIR": runs_dir}):
+                job_store.create_job("cnt1", prompt, engine_mode="embedded_bpmn")
+                final = worker.run_embedded_workflow(
+                    "cnt1", prompt, generator_override=fake_generate
+                )
+
+                self.assertEqual(final["status"], "completed")
+                self.assertTrue(final["passed"])
+                self.assertEqual(final["retry_count"], 1)
+                self.assertEqual(final["current_step"], "EndEvent_Completed")
+                self.assertIn("Task_AnalyzeSpec", final["steps_history"])
+                self.assertIn("Task_GenerateVerilog", final["steps_history"])
+                self.assertIn("Task_VerifyEDA", final["steps_history"])
+                self.assertIn("Task_ReflectionRepair", final["steps_history"])
+                self.assertIn("Task_GenerateDiagrams", final["steps_history"])
+
+                # Waveform parsed from real Icarus VCD
+                self.assertTrue(final["vcd_path"] and os.path.isfile(final["vcd_path"]))
+                wf = final["waveform_data"]
+                self.assertIsInstance(wf, dict)
+                self.assertGreater(len(wf.get("signals") or []), 0)
+
+                # Mermaid block + Quartus project assets + PPA metrics
+                self.assertIn("flowchart LR", final["mermaid_block"])
+                q_dir = Path(final["quartus_dir"])
+                self.assertTrue((q_dir / "mini_up_cnt.qpf").is_file())
+                self.assertTrue((q_dir / "mini_up_cnt.qsf").is_file())
+                self.assertTrue((q_dir / "constraints.sdc").is_file())
+                self.assertTrue((q_dir / "mini_up_cnt.bsf").is_file())
+                self.assertTrue((q_dir / "sch_mini_up_cnt.bdf").is_file())
+                self.assertTrue((q_dir / "Waveform.vwf").is_file())
+                self.assertIsNotNone(final["ppa"])
+                self.assertIsNotNone(final["elapsed_sec"])
+
+
+class TestFastApiEndpoints(unittest.TestCase):
+    def test_fastapi_endpoints_and_zip_download(self):
+        try:
+            from fastapi.testclient import TestClient
+            import app as web_app
+        except ImportError as exc:
+            self.skipTest(f"FastAPI/TestClient unavailable: {exc}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            jobs_dir = str(Path(tmp) / "jobs")
+            runs_dir = str(Path(tmp) / "runs")
+            with patch.dict(
+                os.environ,
+                {
+                    "CAMUNDA_JOBS_DIR": jobs_dir,
+                    "CAMUNDA_RUNS_DIR": runs_dir,
+                    "CAMUNDA_ENGINE_MODE": "embedded",
+                },
+            ):
+                # Pre-create a completed artifact set for ZIP download checks cleanly
+                q_dir = Path(runs_dir) / "web-demo1" / "quartus"
+                q_dir.mkdir(parents=True)
+                (Path(runs_dir) / "web-demo1" / "contract.json").write_text('{"top":"mod_a"}', encoding="utf-8")
+                (q_dir / "mod_a.qpf").write_text('PROJECT_REVISION = "mod_a"\n', encoding="ascii")
+                vcd_file = Path(runs_dir) / "web-demo1" / "mod_a.vcd"
+                vcd_file.write_text("$timescale 1ns $end\n#0\n", encoding="utf-8")
+
+                with patch.object(web_app, "run_embedded_workflow", return_value={"status": "completed"}):
+                    with TestClient(web_app.app) as client:
+                        r_idx = client.get("/")
+                        self.assertEqual(r_idx.status_code, 200)
+                        self.assertIn("Spec2RTL 14B", r_idx.text)
+
+                        r_health = client.get("/api/health")
+                        self.assertEqual(r_health.status_code, 200)
+                        h = r_health.json()
+                        self.assertEqual(h["engine_mode"], "embedded_bpmn")
+                        self.assertTrue(h["tools"]["iverilog"])
+
+                        r_up = client.post(
+                            "/api/upload-spec",
+                            files={"file": ("my_spec.txt", b"module test(input clk, output reg q);", "text/plain")},
+                        )
+                        self.assertEqual(r_up.status_code, 200)
+                        self.assertIn("module test", r_up.json()["text"])
+
+                        r_gen = client.post(
+                            "/api/generate",
+                            json={
+                                "prompt": "Thiết kế bộ đếm lên 4-bit clk rst q",
+                                "engine_mode": "embedded",
+                            },
+                        )
+                        self.assertEqual(r_gen.status_code, 200)
+                        gen_data = r_gen.json()
+                        self.assertEqual(gen_data["engine_mode"], "embedded_bpmn")
+                        jid = gen_data["job_id"]
+
+                        r_jobs = client.get("/api/jobs")
+                        self.assertEqual(r_jobs.status_code, 200)
+                        self.assertTrue(any(j["job_id"] == jid for j in r_jobs.json()["jobs"]))
+
+                        # Populate job with artifacts & test bundle download
+                        job_store.update_job(
+                            jid,
+                            module_name="mod_a",
+                            verilog_code="module mod_a(input a, output b); assign b = a; endmodule\n",
+                            testbench_code="module tb_mod_a; endmodule\n",
+                            run_dir=str(Path(runs_dir) / "web-demo1"),
+                            quartus_dir=str(q_dir),
+                            vcd_path=str(vcd_file),
+                            passed=True,
+                            status="completed",
+                        )
+
+                        r_stat = client.get(f"/api/status/{jid}")
+                        self.assertEqual(r_stat.status_code, 200)
+                        self.assertEqual(r_stat.json()["module_name"], "mod_a")
+
+                        r_v = client.get(f"/api/download/{jid}/verilog")
+                        self.assertEqual(r_v.status_code, 200)
+                        self.assertIn("module mod_a", r_v.text)
+
+                        r_zip = client.get(f"/api/download/{jid}/all")
+                        self.assertEqual(r_zip.status_code, 200)
+                        with zipfile.ZipFile(io.BytesIO(r_zip.content), "r") as zf:
+                            names = set(zf.namelist())
+                        self.assertIn("src/mod_a.v", names)
+                        self.assertIn("sim/tb_mod_a.v", names)
+                        self.assertIn("sim/mod_a.vcd", names)
+                        self.assertIn("contract.json", names)
+                        self.assertIn("quartus/mod_a/mod_a.qpf", names)
+
+
+if __name__ == "__main__":
+    unittest.main()

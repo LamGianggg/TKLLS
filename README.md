@@ -12,7 +12,7 @@
 flowchart LR
     A["Yêu cầu Tự nhiên<br/>(Tiếng Việt / Anh)"] --> B["1. Contract Planner<br/>& AST Math Oracle<br/>(design.py, design_contract.py)"]
     B --> C["2. Bilingual Semantic RAG<br/>SVD-96 + Structural Filter<br/>(knowledge_matcher.py)"]
-    C --> D["3. Qwen2.5-Coder-7B<br/>+ KL-Anchored LoRA<br/>(local_api.py)"]
+    C --> D["3. Qwen2.5-Coder-14B / 7B<br/>+ Full-Layer LoRA & ORPO<br/>(local_api.py)"]
     D --> E["4. Static Verilog-2001 Linter<br/>& SV Normalizer<br/>(verilog_linter.py)"]
     E --> F["5. Icarus / ModelSim<br/>Self-Checking Simulation<br/>(model_flow.py)"]
     F -->|Lỗi cú pháp / Logic| G["Dynamic-Temp Repair Loop<br/>+ Reflection DB"]
@@ -26,18 +26,22 @@ flowchart LR
 
 ## 2. Thông Số Mô Hình & Kho Dữ Liệu `VerilogDB`
 
-### 2.1. Quy mô mô hình cục bộ (Chạy Offline 100%)
+### 2.1. Quy mô mô hình (Hỗ trợ 14B Offline / GPU Lab & Fallback 7B)
 | Thành phần | Tệp | Số tham số | Dung lượng | Vai trò |
 | :--- | :--- | ---: | :---: | :--- |
-| **Base LLM** (`Qwen2.5-Coder-7B-Instruct`) | `qwen2.5-coder-7b-instruct-q4_k_m.gguf` | **7.615.616.512** (~7,62B) | 4,68 GB *(tải rời)* | Hiểu ngôn ngữ tự nhiên, lập JSON contract & sinh RTL |
-| **Output LoRA Adapter** (`rank = 32`) | `training/artifacts/rtl-output-lora.gguf` | **4.980.736** (~4,98M) | 9,96 MB | Chưng cất từ Gemini Teacher, ép chuẩn Verilog-2001 & `<\|im_end\|>` |
+| **Base LLM 14B (Ưu tiên)** (`Qwen2.5-Coder-14B-Instruct`) | `qwen2.5-coder-14b-instruct-q4_k_m.gguf` *(hoặc `IQ4_XS`)* | **~14,77B** | 8,57 GB *(hoặc 8,12 GB)* | Hiểu đặc tả Việt–Anh, lập JSON contract & sinh RTL phức tạp |
+| **14B ORPO LoRA Adapter** (`rank = 32`, BF16 → ORPO `vvp`) | `training/artifacts/rtl14b-kb4-orpo-lora.gguf` | **~137M** | 262,5 MB | Full-layer LoRA + EDA Rejection Sampling ORPO (`kb4_orpo`) |
+| **14B Repair LoRA Adapter** *(Lab Server)* | `outputs/kb3_lora_repair/adapter` | **~68,8M** | — | Chuyên sửa lỗi cú pháp, linter & mô phỏng (`kb3_lora_repair`) |
+| **Base LLM 7B (Fallback nhẹ)** (`Qwen2.5-Coder-7B-Instruct`) | `qwen2.5-coder-7b-instruct-q4_k_m.gguf` | **7.615.616.512** (~7,62B) | 4,68 GB *(tải rời)* | Chạy nhanh hơn trên máy giới hạn RAM/VRAM |
+| **7B Output LoRA Adapter** (`rank = 32`) | `training/artifacts/rtl-output-lora.gguf` | **4.980.736** (~4,98M) | 9,96 MB | Adapter đầu ra tương thích với Base 7B |
 | **Bilingual Semantic RAG** (`SVD-96`) | `training/artifacts/semantic_rag_vecs.bin` | **883.776** (~0,88M) | 3,54 MB | Nhúng ngữ nghĩa song ngữ Việt–Anh (`vocab = 5.500`), chạy `< 5 ms` |
 
 ### 2.2. Kho tri thức & Dữ liệu huấn luyện đã qua EDA Oracle
-- **Kho RAG `knowledge_base/hardware_db.json`**: **3.706 thiết kế chuẩn IEEE 1364-2001** (tổng hợp, chưng cất và lọc sạch từ *Gemini Teacher Distillation (`VerilogDB arXiv:2507.13369` + 112 bài thực hành FPGA tiếng Việt)*, *Dataset-1000-Clean*, *NVIDIA VerilogEval v2*, *OpenRTLSet Permissive Verified*, *HKUST RTLCoder-12k* và *RTLLM*).
+- **Kho RAG `knowledge_base/hardware_db.json`**: **3.711 thiết kế chuẩn IEEE 1364-2001** (tổng hợp, chưng cất và lọc sạch từ *Gemini Teacher Distillation (`VerilogDB arXiv:2507.13369` + 112 bài thực hành FPGA tiếng Việt)*, *Dataset-1000-Clean*, *NVIDIA VerilogEval v2*, *OpenRTLSet Permissive Verified*, *HKUST RTLCoder-12k*, *RTLLM* và *Data Flywheel*).
   - **100%** biên dịch sạch qua `iverilog -g2005`, khử trùng lặp cấu trúc bằng `code_sha256`.
   - **100%** có đặc tả song ngữ Việt–Anh (`spec_vi` + `spec`) và nhãn cấu trúc (`is_sequential`, `clock_edge`, `reset_type`, `ppa`).
-- **Tập huấn luyện `training/data/`**: **3.651 thiết kế tham số hóa** (`3.212` train / `439` test giữ riêng độ rộng `7, 13, 23, 40 bit`) kết hợp **102 mẫu `dataset_1000_clean`** và **172 mẫu chưng cất từ Teacher** (`147` train / `25` val giữ riêng), **100% vượt qua kiểm chứng EDA**.
+- **Tập huấn luyện 7B (`training/data/`)**: **3.651 thiết kế tham số hóa** (`3.212` train / `439` test giữ riêng độ rộng `7, 13, 23, 40 bit`) kết hợp **102 mẫu `dataset_1000_clean`** và **172 mẫu chưng cất từ Teacher** (`147` train / `25` val giữ riêng), **100% vượt qua kiểm chứng EDA**.
+- **Tập huấn luyện đa kịch bản 14B (`lab_training/prepared/`)**: **4.656 mẫu SFT** (`1.715` Stage 1 dễ + `3.091` Stage 2 khó kèm RAG-augmented, tách `150` mẫu validation), **76 mạch benchmark giữ riêng** (Zero-Leakage, chặn `464` hash trùng), **109 cặp on-policy ORPO** và **130 mẫu Repair SFT**.
 
 ---
 
@@ -45,10 +49,12 @@ flowchart LR
 
 | Hạng mục đánh giá | Kết quả |
 | :--- | :--- |
-| **Độ chính xác token trên tập tham số giữ riêng** (`2.662` ứng viên, `7.753` token test) | **99,50%** (`NLL: 0.618 → 0.039`, `unseen_test_tokens = 0`) |
-| **Độ chính xác trên tập chưng cất Teacher giữ riêng** (`25` mạch mới, `4.170` token) | **95,68%** (`NLL: 0.237 → 0.174`, giảm **26,9%** NLL so với Base) |
-| **Sinh mạch lần đầu không sửa lỗi (`eval_generation.py --rag`)** | Base: `2/6 (33,3%)` · **Adapter LoRA + RAG: `5/6 (83,3%)`** |
-| **Bộ kiểm thử hồi quy & biên (`agent/test_*.py`)** | **48/48 unit tests PASS** |
+| **14B — Benchmark 76 mạch giữ riêng (1-shot không RAG, Zero-Leakage)** | **Compile / Lint / CleanFmt: `100%` (`76/76`)** · **FuncPass@1 (`vvp`): `55,38% (36/65) → 78,46% (51/65)`** · **OverallPass: `80,26%`** |
+| **14B — Bộ 10 mạch thực tế Cấp 1–3 trên GPU Lab (`kb4_orpo` + `kb3_lora_repair`)** | **Pass@1: `6/10 (60%)`** · **Pass@3 (Closed-Loop): `8/10 (80%)`** (`100%` Cấp 1–2) · Tốc độ trung bình **`13,2s/mạch`** (`22,56 tok/s`) |
+| **7B — Độ chính xác token trên tập tham số giữ riêng** (`2.662` ứng viên, `7.753` token test) | **99,50%** (`NLL: 0.618 → 0.039`, `unseen_test_tokens = 0`) |
+| **7B — Độ chính xác trên tập chưng cất Teacher giữ riêng** (`25` mạch mới, `4.170` token) | **95,68%** (`NLL: 0.237 → 0.174`, giảm **26,9%** NLL so với Base) |
+| **7B — Sinh mạch lần đầu không sửa lỗi (`eval_generation.py --rag`)** | Base: `2/6 (33,3%)` · **Adapter LoRA + RAG: `5/6 (83,3%)`** |
+| **Bộ kiểm thử hồi quy & biên (`agent/test_*.py`)** | **53/53 unit tests PASS** |
 | **End-to-End Quartus II — `dem_bit1_8bit` (Tổ hợp đếm bit 1 song song 8-bit)** | **PASS Lượt 1** · `12 LEs`, `0 FFs`, `12 Pins` |
 | **End-to-End Quartus II — `may_ban_nuoc` / `uart_tx_8bit` (`50 MHz`)** | **PASS End-to-End** · Tổng hợp sạch `.qpf`, `.bsf`, `.bdf`, `.vwf` + TimeQuest STA |
 
@@ -73,13 +79,14 @@ Hệ thống thiết kế **1 module Verilog-2001 đơn lẻ** (tổ hợp hoặ
 - **Python 3.10+** (chạy suy luận chỉ cần thư viện chuẩn Python; huấn luyện cần `pip install -r requirements.txt`).
 - **Icarus Verilog** (`iverilog`, `vvp`) hoặc ModelSim nằm trong `PATH` (hoặc `../.eda-tools/mingw64/bin`).
 - **Altera Quartus II 13.0sp1** (mặc định tổng hợp cho FPGA Cyclone II `EP2C35F672C6`).
-- **Model local**: Tải [Qwen2.5-Coder-7B-Instruct Q4_K_M GGUF](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF) đặt tại `%LOCALAPPDATA%\TKLLS\models\qwen2.5-coder-7b-instruct-q4_k_m.gguf` và `llama-server.exe` trong `PATH` (hoặc `../.eda-tools/llama/`). Có thể thay đổi đường dẫn qua biến môi trường `QWEN_GGUF` và `LLAMA_SERVER`.
+- **Model local**: Đặt [Qwen2.5-Coder-14B-Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct-GGUF) (`qwen2.5-coder-14b-instruct-q4_k_m.gguf` hoặc `IQ4_XS`) hoặc [Qwen2.5-Coder-7B-Instruct Q4_K_M GGUF](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF) tại `D:\verilogDB\models\` (hoặc `%LOCALAPPDATA%\TKLLS\models\`) và `llama-server.exe` trong `PATH` (hoặc `../.eda-tools/llama/`).
+  - Các biến môi trường tùy chỉnh: `QWEN_GGUF` (đường dẫn file GGUF), `LLAMA_SERVER`, `TKLLS_GPU_LAYERS` (mặc định `10` cho 14B trên GPU 4 GB VRAM kèm KV-cache `q8_0`), `TKLLS_RTL_LORA`, hoặc `TKLLS_REMOTE_URL` (kết nối thẳng tới server GPU Lab `serve_lab_api.py` / `vLLM`).
 
 ### 5.2. Chạy tạo mạch tương tác
-Mở trực tiếp **`TaoMach.cmd`** (tự động kích hoạt adapter `rtl-output-lora.gguf`) và gõ yêu cầu tiếng Việt, hoặc chạy từ PowerShell:
+Mở trực tiếp **`TaoMach.cmd`** (tự động chọn model 14B trong `D:\verilogDB\models\` kèm adapter `rtl14b-kb4-orpo-lora.gguf`, hoặc fallback sang 7B) và gõ yêu cầu tiếng Việt, hoặc chạy từ PowerShell:
 
 ```powershell
-python agent/run_spec2rtl.py design --mode qwen-rag --adapter training/artifacts/rtl-output-lora.gguf --prompt "Tạo module dem_len_xuong_4bit tại cạnh lên clk 50 MHz, reset đồng bộ rst=1 đưa q 4 bit về 0, en=0 giữ nguyên, en=1 đếm tăng khi up=1 và giảm khi up=0."
+python agent/run_spec2rtl.py design --mode qwen-rag --prompt "Tạo module dem_len_xuong_4bit tại cạnh lên clk 50 MHz, reset đồng bộ rst=1 đưa q 4 bit về 0, en=0 giữ nguyên, en=1 đếm tăng khi up=1 và giảm khi up=0."
 ```
 
 Các tùy chọn hữu ích:
@@ -146,8 +153,9 @@ python agent/flywheel.py harvest
 │   ├── port_auditor.py            # Đối soát tính toàn vẹn cổng Spec ≡ RTL ≡ BSF ≡ BDF
 │   ├── synthesis_profiler.py      # Đo tài nguyên FPGA (LEs, FFs, Pins, Memory, DSP)
 │   ├── flywheel.py                # Data Flywheel thu hoạch mẫu pass & cặp sửa lỗi VeriPrefer
-│   └── test_*.py                  # Bộ 48 bài kiểm thử hồi quy & kịch bản biên tự động
-├── knowledge_base/                # Kho VerilogDB (3.706 mẫu sạch song ngữ + reflection_db)
-├── training/                      # Pipeline lấy dữ liệu HF, sinh corpus, train SVD/LoRA & eval
+│   └── test_*.py                  # Bộ 53 bài kiểm thử hồi quy & kịch bản biên tự động
+├── knowledge_base/                # Kho VerilogDB (3.711 mẫu sạch song ngữ + reflection_db)
+├── training/                      # Pipeline lấy dữ liệu HF, sinh corpus, train 7B SVD/LoRA & eval
+├── lab_training/                  # Pipeline 14B trên GPU Lab (Zero-Leakage, SFT, ORPO, GRPO, Eval vvp, API Server)
 └── benchmarks/                    # Bộ đề & testbench đối chứng (VerilogEval, RTLLM, VeriPrefer)
 ```

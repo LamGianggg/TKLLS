@@ -91,7 +91,7 @@ KHAI_NIEM_PHAN_CUNG = {
     },
     "keypad_lock": {
         "triggers": ["khoa so", "khoa cua", "mat khau", "keypad", "safe lock", "cua cuon"],
-        "target_names": ["digital_safe_lock", "digital_lock_fsm", "keypad_matrix_fsm", "automatic_rolling_door_fsm"],
+        "target_names": ["digital_lock_4digit", "digital_safe_lock", "digital_lock_fsm", "keypad_matrix_fsm", "automatic_rolling_door_fsm"],
         "target_category": "Control / FSM",
     },
     "decade_counter": {
@@ -175,8 +175,8 @@ KHAI_NIEM_PHAN_CUNG = {
         "target_category": "Communication / Protocol",
     },
     "debouncer": {
-        "triggers": ["chong doi", "debounc", "chong rung"],
-        "target_names": ["debouncer_sync"],
+        "triggers": ["chong doi", "debounc", "chong rung", "khu rung", "nut bam", "nut nhan", "btn_in", "btn_clean", "btn_pressed_pulse"],
+        "target_names": ["button_debouncer_pulse", "debouncer_sync"],
         "target_category": "Clock & Timing",
     },
     "seven_seg": {

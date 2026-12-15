@@ -182,6 +182,81 @@ class SpecAnalyzer:
 
         return "CUSTOM_LOGIC"
 
+    def check_unsupported_domain(self):
+        """
+        Domain Guard: Phát hiện và từ chối sớm các yêu cầu nằm ngoài phạm vi logic số tổng hợp được.
+
+        Returns:
+            tuple[bool, str | None, str | None]:
+                (is_unsupported, category_code, reason)
+        """
+        VanBanTho = (os.path.basename(self.spec_path) + " " + self.content)
+        VanBan = remove_vietnamese_accents(VanBanTho)
+
+        # Lớp 1: Mạch tương tự / tín hiệu hỗn hợp (Analog / Mixed-Signal)
+        AnalogTuKhoa = [
+            "op-amp", "opamp", "khuech dai thuat toan", "mach tuong tu", "analog",
+            "bandgap", "analog pll", "khuech dai vi sai analog",
+        ]
+        for Tu in AnalogTuKhoa:
+            if Tu in VanBan:
+                return True, "ANALOG_AMS", (
+                    "Yêu cầu thiết kế Mạch Tương Tự (Analog / Mixed-Signal). "
+                    "Hệ thống Spec2RTL chuyên biệt cho Logic Số Đồng Bộ (Synthesizable Synchronous Digital Logic). "
+                    "Mạch Analog đòi hỏi công cụ SPICE / Cadence Virtuoso và định cỡ Transistor (W/L), "
+                    "không thể tổng hợp bằng trình tổng hợp FPGA/ASIC (Quartus II)."
+                )
+
+        # Lớp 2: Giao diện vật lý siêu cao tần (Hard Macro PDK)
+        PhyTuKhoa = [
+            "pcie phy", "ddr phy", "ddr4 phy", "ddr5 phy",
+            "serdes phy", "gigabit phy", "usb3 phy",
+        ]
+        for Tu in PhyTuKhoa:
+            if Tu in VanBan:
+                return True, "HIGH_SPEED_PHY", (
+                    "Yêu cầu thiết kế Khối Vật Lý Siêu Cao Tần (Gigahertz SerDes PHY). "
+                    "Khối mạch này đòi hỏi thư viện Hard Macro PDK từ nhà máy đúc chip (Foundry: TSMC, Intel, GF), "
+                    "không thể tổng hợp từ mã Soft RTL thuần túy."
+                )
+
+        # Lớp 3: Nội dung ngoài phạm vi thiết kế vi mạch số (dùng word boundary & cụm từ chuyên ngành để tránh nhầm 'công thức', 'coffee'...)
+        HardwareRegexes = [
+            r"\bmach\b", r"\bcircuit\b", r"\bmodule\b", r"\bport\b", r"\bports\b",
+            r"\bdau vao\b", r"\bdau ra\b", r"\bngo vao\b", r"\bngo ra\b", r"\bcong vao\b", r"\bcong ra\b",
+            r"\btin hieu\b", r"\bxung nhip\b", r"\bcanh len\b", r"\bcanh xuong\b", r"\bdong bo\b",
+            r"\bpin\b", r"\binput\b", r"\boutput\b", r"\binout\b", r"\bwire\b", r"\breg\b",
+            r"\bclk\b", r"\bclock\b", r"\brst\b", r"\brst_n\b", r"\breset\b",
+            r"\bfsm\b", r"\btrang thai\b", r"\bstate\b", r"\bbit\b", r"\blogic\b",
+            r"\bbo dem\b", r"\bmach dem\b", r"\bdem len\b", r"\bdem xuong\b", r"\bcounter\b",
+            r"\balu\b", r"\bbo cong\b", r"\bmach cong\b", r"\bphep cong\b",
+            r"\bbo nhan\b", r"\bmach nhan\b", r"\bphep nhan\b",
+            r"\bbo tru\b", r"\bmach tru\b", r"\bbo chia\b",
+            r"\bshift\b", r"\bthanh ghi\b", r"\bdich trai\b", r"\bdich phai\b",
+            r"\bmux\b", r"\bdemux\b", r"\bgiai ma\b", r"\bdecoder\b", r"\bma hoa\b", r"\bencoder\b",
+            r"\bthang may\b", r"\belevator\b", r"\bgiao thong\b", r"\btraffic\b",
+            r"\bban nuoc\b", r"\bvending\b", r"\bkhoa so\b", r"\bkhoa cua\b", r"\block\b",
+            r"\buart\b", r"\bspi\b", r"\bi2c\b", r"\bpwm\b", r"\bram\b", r"\brom\b",
+            r"\bdma\b", r"\bsoc\b", r"\bnpu\b", r"\bfpga\b", r"\bverilog\b", r"\bhdl\b", r"\brtl\b",
+            r"\b7seg\b", r"\bled\b", r"\bsensor\b", r"\bcam bien\b", r"\bnhiet do\b",
+            r"\bbao chay\b", r"\bbao dong\b", r"\bstep motor\b", r"debounc", r"\bchong rung\b",
+            r"\bso do\b", r"\bdatapath\b", r"\bregister\b", r"\bflip[- ]?flop\b", r"\bff\b",
+            r"\bfifo\b", r"\bgray\b", r"\bbcd\b", r"\bexcess\b", r"\bpopcount\b",
+            r"\bpulse\b", r"\bedge\b", r"\bpriority\b", r"\bbarrel\b", r"\brotator\b",
+            r"\bcomparator\b", r"\badder\b", r"\bsubtractor\b", r"\bmultiplier\b",
+            r"\bstopwatch\b", r"\bsync\b", r"\basync\b", r"\benable\b", r"\bstart\b", r"\bdone\b",
+            r"\btx\b", r"\brx\b", r"\bproduct\b", r"\bshifter\b", r"\bdetector\b",
+            r"\bquartus\b", r"\btestbench\b", r"\blatch\b",
+        ]
+        if not any(re.search(pat, VanBan) for pat in HardwareRegexes) and not self.extract_ports():
+            return True, "IRRELEVANT_INPUT", (
+                "Văn bản đầu vào không chứa bất kỳ thông tin, tín hiệu I/O hoặc yêu cầu thiết kế logic vi mạch nào. "
+                "Hệ thống Spec2RTL chuyên biệt cho thiết kế vi mạch kỹ thuật số (ví dụ: bộ đếm, FSM, ALU, FIFO, UART, v.v.). "
+                "Vui lòng cung cấp mô tả mạch phần cứng để tiếp tục."
+            )
+
+        return False, None, None
+
     def extract_ports(self):
         """Trích xuất danh sách cổng tín hiệu từ bảng Markdown, danh sách hoặc đoạn văn bản."""
         DanhSachCong = []

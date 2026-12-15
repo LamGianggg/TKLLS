@@ -38,6 +38,7 @@ from design_contract import (
     validate_contract,
 )
 from eda_finder import find_iverilog, find_modelsim
+from knowledge_matcher import KnowledgeMatcher
 import model_flow as flow
 from port_auditor import PortAuditor
 from verilog_linter import VerilogLinter
@@ -762,6 +763,488 @@ class ScenarioRegressionTests(unittest.TestCase):
                 )
                 st, log = flow.simulate(wd, "lock_fsm.v", "tb.v", "tb")
                 self.assertEqual(st, "passed", log)
+
+    def test_linter_rejects_multi_driver_duplicate_state_and_binary_overflow(self):
+        buggy_lock = (
+            "module bad_lock(input wire clk, input wire rst, output reg unlock);\n"
+            "  parameter IDLE = 2'b00, W1 = 2'b01, W2 = 2'b10, W3 = 2'b11, UNLOCKED = 2'b11;\n"
+            "  reg [1:0] state;\n"
+            "  always @(posedge clk) begin\n"
+            "    if (rst) begin state <= 2'b100; unlock <= 1'b0; end\n"
+            "    else state <= UNLOCKED;\n"
+            "  end\n"
+            "  always @(posedge clk) begin\n"
+            "    if (rst) unlock <= 1'b0;\n"
+            "    else unlock <= (state == UNLOCKED);\n"
+            "  end\n"
+            "endmodule\n"
+        )
+        lint = VerilogLinter.lint_check(buggy_lock)
+        self.assertFalse(lint["valid"])
+        joined = "\n".join(lint["issues"])
+        self.assertIn("Multiple always blocks", joined)
+        self.assertIn("Duplicate FSM state encoding", joined)
+        self.assertIn("2'b100 overflows 2-bit width", joined)
+
+    def test_n_digit_password_lock_oracle_and_smoke_replay(self):
+        plan_lock = {
+            "top": "khoa_cua_4so",
+            "behavior": "FSM khóa cửa mật khẩu 4 chữ số 1, 2, 3, 4",
+            "inputs": {"clk": 1, "rst": 1, "key_valid": 1, "key_in": 4},
+            "outputs": {"unlock": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [{"in": {"rst": 1, "key_valid": 1, "key_in": 1}, "out": {"unlock": 0}}] * 4,
+        }
+        prompt = "Tạo module khoa_cua_4so kiểm tra 4 chữ số mật khẩu 1 -> 2 -> 3 -> 4, bật giữ unlock=1."
+        self.assertTrue(reconcile_sequential_oracle(plan_lock, prompt))
+        validate_contract(plan_lock)
+        self.assertEqual(plan_lock["cases"][0]["in"]["rst"], 1)
+        self.assertEqual(plan_lock["cases"][1]["in"]["rst"], 0)
+        self.assertTrue(any(c["out"]["unlock"] == 1 for c in plan_lock["cases"]))
+        if find_iverilog():
+            with tempfile.TemporaryDirectory() as d:
+                wd = Path(d)
+                rtl = (
+                    "module khoa_cua_4so(input wire clk, rst, key_valid, input wire [3:0] key_in, output reg unlock);\n"
+                    "  localparam [2:0] S0=3'd0, S1=3'd1, S2=3'd2, S3=3'd3, SU=3'd4;\n"
+                    "  reg [2:0] st;\n"
+                    "  always @(posedge clk) begin\n"
+                    "    if (rst) begin st <= S0; unlock <= 1'b0; end\n"
+                    "    else if (st == SU) begin st <= SU; unlock <= 1'b1; end\n"
+                    "    else if (key_valid) case (st)\n"
+                    "      S0: st <= (key_in==4'd1) ? S1 : S0;\n"
+                    "      S1: st <= (key_in==4'd2) ? S2 : S0;\n"
+                    "      S2: st <= (key_in==4'd3) ? S3 : S0;\n"
+                    "      S3: if (key_in==4'd4) begin st <= SU; unlock <= 1'b1; end else st <= S0;\n"
+                    "      default: st <= S0;\n"
+                    "    endcase\n"
+                    "  end\nendmodule\n"
+                )
+                (wd / "dut.v").write_text(rtl, encoding="ascii")
+                (wd / "tb.v").write_text(render_testbench(plan_lock), encoding="ascii")
+                st1, log1 = flow.simulate(wd, "dut.v", "tb.v", "tb_khoa_cua_4so")
+                self.assertEqual(st1, "passed", log1)
+                (wd / "smoke.v").write_text(render_smoke_testbench(plan_lock, check_toggle=True), encoding="ascii")
+                st2, log2 = flow.simulate(wd, "dut.v", "smoke.v", "tb_khoa_cua_4so")
+                self.assertEqual(st2, "passed", log2)
+
+    def test_button_debouncer_oracle_and_strict_one_cycle_pulse_rejection(self):
+        prompt = (
+            "Tạo module button_debouncer hoạt động tại cạnh lên clk 50 MHz, reset đồng bộ rst=1 đưa bộ đếm về 0, "
+            "btn_clean=0 và btn_pressed_pulse=0. Ngõ vào: clk (1 bit), rst (1 bit), btn_in (1 bit); "
+            "ngõ ra: btn_clean (1 bit), btn_pressed_pulse (1 bit). Khi rst=0: nếu btn_in khác với btn_clean thì tăng bộ đếm ổn định "
+            "(dùng ngưỡng 4 chu kỳ liên tiếp, tức đạt giá trị 3); khi btn_in giữ khác btn_clean đủ 4 chu kỳ liên tiếp không đổi thì "
+            "cập nhật btn_clean <= btn_in và đặt bộ đếm về 0; nếu quay lại bằng btn_clean trước khi đủ 4 chu kỳ (nhiễu rung) thì xóa "
+            "bộ đếm về 0. Ngõ ra btn_pressed_pulse chỉ bằng 1 trong đúng 1 chu kỳ clk ngay tại cạnh lên clk mà btn_clean chuyển từ 0 lên 1."
+        )
+        plan_deb = {
+            "top": "button_debouncer",
+            "behavior": "Khử rung nút bấm",
+            "inputs": {"clk": 1, "rst": 1, "btn_in": 1},
+            "outputs": {"btn_clean": 1, "btn_pressed_pulse": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [{"in": {"rst": 1, "btn_in": 0}, "out": {"btn_clean": 0, "btn_pressed_pulse": 0}}] * 3,
+        }
+        self.assertTrue(reconcile_sequential_oracle(plan_deb, prompt))
+        validate_contract(plan_deb)
+        outs = [c["out"] for c in plan_deb["cases"]]
+        # Glitch rejected (indices 1..3 stay 0,0)
+        self.assertEqual(outs[3], {"btn_clean": 0, "btn_pressed_pulse": 0})
+        # 4th consecutive cycle of 1 -> clean=1, pulse=1; 5th cycle -> clean=1, pulse=0
+        self.assertEqual(outs[6], {"btn_clean": 0, "btn_pressed_pulse": 0})
+        self.assertEqual(outs[7], {"btn_clean": 1, "btn_pressed_pulse": 1})
+        self.assertEqual(outs[8], {"btn_clean": 1, "btn_pressed_pulse": 0})
+        # Bounce-down glitch rejected (indices 10..11 stay 1,0), then 4th consecutive 0 -> 0,0
+        self.assertEqual(outs[11], {"btn_clean": 1, "btn_pressed_pulse": 0})
+        self.assertEqual(outs[15], {"btn_clean": 0, "btn_pressed_pulse": 0})
+
+        top_match, _, _, _ = KnowledgeMatcher().search(prompt, top_k=3, synchronous_reset=True, sequential=True)
+        self.assertIsNotNone(top_match)
+        self.assertEqual(top_match.get("id"), "vdb_core_button_debouncer_pulse")
+
+        if find_iverilog():
+            good_rtl = (
+                "module button_debouncer(input wire clk, input wire rst, input wire btn_in, "
+                "output reg btn_clean, output reg btn_pressed_pulse);\n"
+                "  reg [1:0] cnt;\n"
+                "  always @(posedge clk) begin\n"
+                "    if (rst) begin cnt <= 2'd0; btn_clean <= 1'b0; btn_pressed_pulse <= 1'b0; end\n"
+                "    else begin\n"
+                "      btn_pressed_pulse <= 1'b0;\n"
+                "      if (btn_in != btn_clean) begin\n"
+                "        if (cnt == 2'd3) begin\n"
+                "          btn_clean <= btn_in; cnt <= 2'd0;\n"
+                "          if (btn_in == 1'b1 && btn_clean == 1'b0) btn_pressed_pulse <= 1'b1;\n"
+                "        end else cnt <= cnt + 2'd1;\n"
+                "      end else cnt <= 2'd0;\n"
+                "    end\n"
+                "  end\nendmodule\n"
+            )
+            buggy_attempt3 = (
+                "module button_debouncer(input wire clk, input wire rst, input wire btn_in, "
+                "output reg btn_clean, output reg btn_pressed_pulse);\n"
+                "  reg [2:0] cnt; reg sync_0, sync_1;\n"
+                "  always @(posedge clk) begin\n"
+                "    if (rst) begin cnt<=0; sync_0<=0; sync_1<=0; btn_clean<=0; btn_pressed_pulse<=0; end\n"
+                "    else begin\n"
+                "      sync_0 <= btn_in; sync_1 <= sync_0;\n"
+                "      if (sync_1 != btn_clean) begin\n"
+                "        cnt <= cnt + 3'd1;\n"
+                "        if (cnt == 3'b111) begin btn_clean <= sync_1; cnt <= 0; end\n"
+                "      end else cnt <= 0;\n"
+                "      btn_pressed_pulse <= (btn_clean == 1'b0 && sync_1 == 1'b1);\n"
+                "    end\n"
+                "  end\nendmodule\n"
+            )
+            tb_txt = render_testbench(plan_deb)
+            with tempfile.TemporaryDirectory() as d:
+                wd = Path(d)
+                (wd / "tb.v").write_text(tb_txt, encoding="ascii")
+                (wd / "good.v").write_text(good_rtl, encoding="ascii")
+                st_ok, log_ok = flow.simulate(wd, "good.v", "tb.v", "tb_button_debouncer")
+                self.assertEqual(st_ok, "passed", log_ok)
+                (wd / "bad.v").write_text(buggy_attempt3, encoding="ascii")
+                st_bad, _ = flow.simulate(wd, "bad.v", "tb.v", "tb_button_debouncer")
+                self.assertEqual(st_bad, "failed")
+
+    def test_case1_reset_gate_and_cycle_indexed_clk_preserves_reset(self):
+        # 1) validate_contract must reject sequential contract with reset port when Case 1 forgets to assert reset
+        missing_rst_case1 = {
+            "top": "reg_mod",
+            "behavior": "Bộ thanh ghi có reset đồng bộ rst=1 đưa q=0",
+            "inputs": {"clk": 1, "rst": 1, "d": 1},
+            "outputs": {"q": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [
+                {"in": {"rst": 0, "d": 1}, "out": {"q": 1}},
+                {"in": {"rst": 0, "d": 0}, "out": {"q": 0}},
+            ],
+        }
+        with self.assertRaises(ValueError):
+            validate_contract(missing_rst_case1)
+
+        # 2) plan_design must NOT strip clk==0 reset case when planner writes cycle indices clk=0,1,2,3
+        cycle_idx_plan = {
+            "top": "toggle_mod",
+            "behavior": "Mạch thanh ghi theo d tại cạnh lên clk, reset đồng bộ rst=1 đưa q=0",
+            "inputs": {"clk": 1, "rst": 1, "d": 1},
+            "outputs": {"q": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [
+                {"in": {"clk": 0, "rst": 1, "d": 0}, "out": {"q": 0}},
+                {"in": {"clk": 1, "rst": 0, "d": 1}, "out": {"q": 1}},
+                {"in": {"clk": 2, "rst": 0, "d": 0}, "out": {"q": 0}},
+                {"in": {"clk": 3, "rst": 0, "d": 1}, "out": {"q": 1}},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as d:
+            report = {"planning_usage": []}
+            plan, _ = design.plan_design(
+                "Tạo module toggle_mod tại cạnh lên clk 50 MHz, reset đồng bộ rst=1 đưa q=0. Ngõ vào clk, rst, d; ngõ ra q.",
+                lambda *a, **kw: (json.dumps(cycle_idx_plan), {}),
+                Path(d),
+                report,
+            )
+            self.assertEqual(plan["cases"][0]["in"]["rst"], 1)
+            self.assertEqual(len(plan["cases"]), 4)
+
+    def test_led_blinker_single_and_dual_speed_oracle(self):
+        prompt_2sp = (
+            "Tạo module den_nhap_nhay_2tocdo hoạt động tại cạnh lên clk 50 MHz, reset đồng bộ rst=1 đưa bộ đếm về 0 và led=0. "
+            "Ngõ vào: clk (1 bit), rst (1 bit), en (1 bit), fast_mode (1 bit: 1 là nháy nhanh, 0 là nháy chậm); ngõ ra: led (1 bit). "
+            "Khi rst=0 và en=1: dùng bộ đếm 3 bit tăng lên 1 ở mỗi cạnh lên clk; nếu fast_mode=1 thì khi bộ đếm đạt 1 sẽ đảo led "
+            "và reset bộ đếm về 0 (đảo mỗi 2 chu kỳ); nếu fast_mode=0 thì khi bộ đếm đạt 3 sẽ đảo led và reset bộ đếm về 0 (đảo mỗi 4 chu kỳ). "
+            "Khi en=0 thì giữ nguyên trạng thái led và bộ đếm."
+        )
+        plan_2sp = {
+            "top": "den_nhap_nhay_2tocdo",
+            "behavior": "Đèn nhấp nháy 2 tốc độ",
+            "inputs": {"clk": 1, "rst": 1, "en": 1, "fast_mode": 1},
+            "outputs": {"led": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [{"in": {"rst": 1, "en": 0, "fast_mode": 0}, "out": {"led": 0}}] * 3,
+        }
+        self.assertTrue(reconcile_sequential_oracle(plan_2sp, prompt_2sp))
+        validate_contract(plan_2sp)
+        leds = [c["out"]["led"] for c in plan_2sp["cases"]]
+        # Cycle 0 rst->0; slow mode 4 cycles->[0,0,0,1]; hold en=0 2 cycles->[1,1]; fast mode 4 cycles->[1,0,0,1]; rst->0
+        self.assertEqual(leds, [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0])
+
+        prompt_1sp = (
+            "Tạo module den_nhap_nhay hoạt động tại cạnh lên clk 50 MHz, reset đồng bộ rst=1 đưa bộ đếm về 0 và led=0. "
+            "Ngõ vào: clk, rst, en; ngõ ra: led. Khi rst=0 và en=1: đếm từ 0 đến 3, đạt 3 đảo led và về 0."
+        )
+        plan_1sp = {
+            "top": "den_nhap_nhay",
+            "behavior": "Đèn nhấp nháy",
+            "inputs": {"clk": 1, "rst": 1, "en": 1},
+            "outputs": {"led": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [{"in": {"rst": 1, "en": 0}, "out": {"led": 0}}] * 3,
+        }
+        self.assertTrue(reconcile_sequential_oracle(plan_1sp, prompt_1sp))
+        validate_contract(plan_1sp)
+        self.assertEqual([c["out"]["led"] for c in plan_1sp["cases"]], [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0])
+
+        if find_iverilog():
+            rtl_2sp = (
+                "module den_nhap_nhay_2tocdo(input wire clk, input wire rst, input wire en, input wire fast_mode, output reg led);\n"
+                "  reg [2:0] count;\n"
+                "  always @(posedge clk) begin\n"
+                "    if (rst) begin count <= 3'd0; led <= 1'b0; end\n"
+                "    else if (en) begin\n"
+                "      count <= count + 3'd1;\n"
+                "      if (fast_mode) begin if (count == 3'd1) begin led <= ~led; count <= 3'd0; end end\n"
+                "      else begin if (count == 3'd3) begin led <= ~led; count <= 3'd0; end end\n"
+                "    end\n"
+                "  end\nendmodule\n"
+            )
+            with tempfile.TemporaryDirectory() as d:
+                wd = Path(d)
+                (wd / "dut.v").write_text(rtl_2sp, encoding="ascii")
+                (wd / "tb.v").write_text(render_testbench(plan_2sp), encoding="ascii")
+                st, log = flow.simulate(wd, "dut.v", "tb.v", "tb_den_nhap_nhay_2tocdo")
+                self.assertEqual(st, "passed", log)
+
+    def test_updown_counter_underscore_and_priority_barrel_alu_seq_oracles(self):
+        # 1. Up/Down counter with underscore top name and "tăng ... giảm" wording (0 - 1 wraps to 15)
+        ud_plan = {
+            "top": "dem_len_xuong_4bit",
+            "behavior": "Đếm tăng hoặc giảm",
+            "inputs": {"clk": 1, "rst": 1, "en": 1, "up": 1},
+            "outputs": {"q": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [],
+        }
+        ud_prompt = (
+            "Tạo module dem_len_xuong_4bit tại cạnh lên clk 50 MHz, reset đồng bộ rst=1 đưa q 4 bit về 0, "
+            "en=0 giữ nguyên, en=1 đếm tăng khi up=1 và giảm khi up=0."
+        )
+        self.assertTrue(reconcile_sequential_oracle(ud_plan, ud_prompt))
+        validate_contract(ud_plan)
+        self.assertEqual(ud_plan["cases"][-1]["out"]["q"], 15)
+
+        # 2. Synchronous Priority Encoder 8-to-3 (even if planner omitted synchronous_reset field)
+        pe_spec = (ROOT / "benchmarks/verilog_eval/priority_encoder_8to3.md").read_text(encoding="utf-8")
+        pe_plan = {
+            "top": "priority_encoder_8to3",
+            "behavior": "Bộ mã hóa ưu tiên 8 sang 3",
+            "inputs": {"clk": 1, "rst": 1, "d_in": 8},
+            "outputs": {"binary_out": 3, "valid": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": None},
+            "synchronous_reset": None,
+            "cases": [],
+        }
+        self.assertTrue(reconcile_sequential_oracle(pe_plan, pe_spec))
+        validate_contract(pe_plan)
+        self.assertTrue(any(cs["out"]["binary_out"] == 7 and cs["out"]["valid"] == 1 for cs in pe_plan["cases"]))
+
+        # 3. Synchronous Barrel Shifter 4-bit
+        bs_spec = (ROOT / "benchmarks/veriprefer/barrel_shifter_4bit.md").read_text(encoding="utf-8")
+        bs_plan = {
+            "top": "barrel_shifter_4bit",
+            "behavior": "Bộ dịch vòng 4-bit",
+            "inputs": {"clk": 1, "rst": 1, "data_in": 4, "shift_amt": 2, "dir": 1},
+            "outputs": {"data_out": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": None},
+            "synchronous_reset": "rst",
+            "cases": [],
+        }
+        self.assertTrue(reconcile_sequential_oracle(bs_plan, bs_spec))
+        validate_contract(bs_plan)
+
+        # 4. Synchronous ALU 4-bit (zero=1 when reset alu_out=0)
+        alu_spec = (ROOT / "benchmarks/rtllm/alu_4bit.md").read_text(encoding="utf-8")
+        alu_plan = {
+            "top": "alu_4bit",
+            "behavior": "ALU 4-bit",
+            "inputs": {"clk": 1, "rst": 1, "a": 4, "b": 4, "opcode": 3},
+            "outputs": {"alu_out": 4, "zero": 1, "carry": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": None},
+            "synchronous_reset": "rst",
+            "cases": [],
+        }
+        self.assertTrue(reconcile_sequential_oracle(alu_plan, alu_spec))
+        validate_contract(alu_plan)
+        self.assertEqual(alu_plan["cases"][0]["out"], {"alu_out": 0, "zero": 1, "carry": 0})
+
+        # 5. Non-overlapping Sequence Detector 1011 with state_out[2:0]
+        seq_spec = (ROOT / "benchmarks/veriprefer/sequence_detector_1011.md").read_text(encoding="utf-8")
+        seq_plan = {
+            "top": "sequence_detector_1011",
+            "behavior": "FSM phát hiện chuỗi 1011",
+            "inputs": {"clk": 1, "rst": 1, "din": 1},
+            "outputs": {"detected": 1, "state_out": 3},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": None},
+            "synchronous_reset": "rst",
+            "cases": [],
+        }
+        self.assertTrue(reconcile_sequential_oracle(seq_plan, seq_spec))
+        validate_contract(seq_plan)
+        self.assertGreaterEqual(sum(cs["out"]["detected"] for cs in seq_plan["cases"]), 2)
+
+        if find_iverilog():
+            rtl_cases = [
+                (
+                    ud_plan,
+                    "module dem_len_xuong_4bit(input clk, rst, en, up, output reg [3:0] q);\n"
+                    "always @(posedge clk) if (rst) q<=0; else if (en) q <= up ? q+4'd1 : q-4'd1;\nendmodule\n",
+                ),
+                (
+                    pe_plan,
+                    "module priority_encoder_8to3(input clk, rst, input [7:0] d_in, output reg [2:0] binary_out, output reg valid);\n"
+                    "always @(posedge clk) if (rst) begin binary_out<=0; valid<=0; end else begin\n"
+                    "  valid <= |d_in;\n"
+                    "  casez (d_in) 8'b1???????: binary_out<=7; 8'b01??????: binary_out<=6; 8'b001?????: binary_out<=5;\n"
+                    "    8'b0001????: binary_out<=4; 8'b00001???: binary_out<=3; 8'b000001??: binary_out<=2;\n"
+                    "    8'b0000001?: binary_out<=1; default: binary_out<=0; endcase\nend\nendmodule\n",
+                ),
+                (
+                    bs_plan,
+                    "module barrel_shifter_4bit(input clk, rst, input [3:0] data_in, input [1:0] shift_amt, input dir, output reg [3:0] data_out);\n"
+                    "always @(posedge clk) if (rst) data_out<=0; else if (dir) begin\n"
+                    "  case (shift_amt) 2'd0: data_out<=data_in; 2'd1: data_out<={data_in[0],data_in[3:1]};\n"
+                    "    2'd2: data_out<={data_in[1:0],data_in[3:2]}; default: data_out<={data_in[2:0],data_in[3]}; endcase\n"
+                    "end else begin\n"
+                    "  case (shift_amt) 2'd0: data_out<=data_in; 2'd1: data_out<={data_in[2:0],data_in[3]};\n"
+                    "    2'd2: data_out<={data_in[1:0],data_in[3:2]}; default: data_out<={data_in[0],data_in[3:1]}; endcase\n"
+                    "end\nendmodule\n",
+                ),
+                (
+                    alu_plan,
+                    "module alu_4bit(input clk, rst, input [3:0] a, b, input [2:0] opcode, output reg [3:0] alu_out, output wire zero, output reg carry);\n"
+                    "assign zero = (alu_out == 4'd0);\n"
+                    "always @(posedge clk) if (rst) begin alu_out<=0; carry<=0; end else begin carry<=0;\n"
+                    "  case (opcode) 3'b000: {carry,alu_out}<={1'b0,a}+{1'b0,b}; 3'b001: {carry,alu_out}<={1'b0,a}-{1'b0,b};\n"
+                    "    3'b010: alu_out<=a&b; 3'b011: alu_out<=a|b; 3'b100: alu_out<=a^b;\n"
+                    "    3'b101: alu_out<=~a; 3'b110: alu_out<=a<<1; default: alu_out<=(a==b); endcase\nend\nendmodule\n",
+                ),
+                (
+                    seq_plan,
+                    "module sequence_detector_1011(input clk, rst, din, output wire detected, output wire [2:0] state_out);\n"
+                    "localparam [2:0] S0=3'd0, S1=3'd1, S2=3'd2, S3=3'd3, S4=3'd4;\n"
+                    "reg [2:0] state;\nassign state_out = state; assign detected = (state == S4);\n"
+                    "always @(posedge clk) if (rst) state<=S0; else case (state)\n"
+                    "  S0: state <= din ? S1 : S0; S1: state <= din ? S1 : S2; S2: state <= din ? S3 : S0;\n"
+                    "  S3: state <= din ? S4 : S2; S4: state <= S0; default: state <= S0;\nendcase\nendmodule\n",
+                ),
+            ]
+            with tempfile.TemporaryDirectory() as d:
+                for p_obj, rtl_src in rtl_cases:
+                    wd = Path(d) / p_obj["top"]
+                    wd.mkdir()
+                    (wd / "dut.v").write_text(rtl_src, encoding="ascii")
+                    (wd / "tb.v").write_text(render_testbench(p_obj), encoding="ascii")
+                    st, log = flow.simulate(wd, "dut.v", "tb.v", "tb_" + p_obj["top"])
+                    self.assertEqual(st, "passed", f"{p_obj['top']}: {log}")
+
+    def test_interface_first_fastpath_and_unnamed_block_diagnostic(self):
+        fifo_spec = (ROOT / "benchmarks/rtllm/fifo_syn.md").read_text(encoding="utf-8")
+        fenced_iface = (
+            "```json\n"
+            + json.dumps({
+                "top": "fifo_syn",
+                "behavior": "FIFO 8x8 đồng bộ",
+                "inputs": {"clk": 1, "rst": 1, "wr_en": 1, "rd_en": 1, "data_in": 8},
+                "outputs": {"data_out": 8, "full": 1, "empty": 1},
+                "clock": {"name": "clk", "edge": "posedge", "mhz": None},
+                "synchronous_reset": "rst",
+                "asynchronous_reset": None,
+                "oracle": None,
+                "cases": [],
+            })
+            + "\n```"
+        )
+        seen_ins = []
+
+        def fake_gen(q, ins, obj, temperature=0.0):
+            seen_ins.append(ins)
+            return fenced_iface, {}
+
+        with tempfile.TemporaryDirectory() as d:
+            report = {"planning_usage": []}
+            plan, _ = design.plan_design(fifo_spec, fake_gen, Path(d), report)
+            self.assertEqual(len(seen_ins), 1)
+            self.assertEqual(seen_ins[0], design.INTERFACE_ONLY_PLAN)
+            self.assertTrue(report.get("oracle_reconciled"))
+            self.assertTrue(report.get("plan_fastpath"))
+            self.assertEqual(len(plan["cases"]), 6)
+
+        # Graceful fallback from fastpath to full PLAN when oracle cannot synthesize cases
+        weird_alu_prompt = (
+            "Thiết kế khối alu custom đồng bộ clk, rst=1 reset với opcode 3-bit (3'b000 cộng, thêm chế độ đặc biệt) "
+            "cổng ctrl lạ nên oracle bỏ qua."
+        )
+        empty_iface = json.dumps({
+            "top": "custom_alu",
+            "behavior": "ALU tùy biến",
+            "inputs": {"clk": 1, "rst": 1, "ctrl": 2, "x": 4},
+            "outputs": {"y": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [],
+        })
+        full_plan = json.dumps({
+            "top": "custom_alu",
+            "behavior": "ALU tùy biến",
+            "inputs": {"clk": 1, "rst": 1, "ctrl": 2, "x": 4},
+            "outputs": {"y": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [
+                {"in": {"rst": 1, "ctrl": 0, "x": 0}, "out": {"y": 0}},
+                {"in": {"rst": 0, "ctrl": 1, "x": 5}, "out": {"y": 5}},
+            ],
+        })
+        calls_deg = []
+
+        def fake_degrade(q, ins, obj, temperature=0.0):
+            calls_deg.append(ins)
+            return (empty_iface if len(calls_deg) == 1 else full_plan), {}
+
+        with tempfile.TemporaryDirectory() as d:
+            plan2, _ = design.plan_design(weird_alu_prompt, fake_degrade, Path(d), {"planning_usage": []})
+            self.assertEqual(calls_deg, [design.INTERFACE_ONLY_PLAN, design.PLAN])
+            self.assertEqual(len(plan2["cases"]), 2)
+
+        diag = flow.reflection_diagnostic(
+            "",
+            "attempt-3/m.v:34: error: Variable declaration in unnamed block requires SystemVerilog.",
+        )
+        self.assertIn("Verilog-2001 syntax error", diag)
+
+        buggy_alu = (
+            "module alu_4bit(input clk, rst, input [3:0] a, b, input [2:0] opcode, "
+            "output reg [3:0] alu_out, output reg zero, output reg carry);\n"
+            "always @(posedge clk) begin\n"
+            "  if (rst) begin alu_out <= 4'd0; zero <= 1'b1; carry <= 1'b0; end\n"
+            "  else begin\n"
+            "    {carry, alu_out} <= {1'b0, a} + {1'b0, b};\n"
+            "    zero <= (alu_out == 4'd0);\n"
+            "  end\nend\nendmodule\n"
+        )
+        alu_contract = {
+            "top": "alu_4bit",
+            "inputs": {"clk": 1, "rst": 1, "a": 4, "b": 4, "opcode": 3},
+            "outputs": {"alu_out": 4, "zero": 1, "carry": 1},
+            "cases": [
+                {"in": {"rst": 1, "a": 0, "b": 0, "opcode": 0}, "out": {"alu_out": 0, "zero": 1, "carry": 0}},
+                {"in": {"rst": 0, "a": 3, "b": 4, "opcode": 0}, "out": {"alu_out": 7, "zero": 0, "carry": 0}},
+            ],
+        }
+        diag_lag = flow.reflection_diagnostic(
+            buggy_alu,
+            "SPEC2RTL_FAIL case=2 after zero expected=0 actual=1",
+            contract=alu_contract,
+        )
+        self.assertIn("NBA 1-CYCLE LAG BUG", diag_lag)
 
 
 def run_e2e_suite(project_only: bool = False) -> int:
