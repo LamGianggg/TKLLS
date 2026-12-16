@@ -21,7 +21,14 @@ if CAMUNDA_WEB_DIR not in sys.path:
 
 from eda_env import setup_eda_path
 from job_store import create_job, get_job, update_job
-from worker import build_worker
+from worker import (
+    _sync_analyze_spec,
+    _sync_generate_diagrams,
+    _sync_generate_verilog,
+    _sync_reflection_repair,
+    _sync_verify_eda,
+    build_worker,
+)
 
 ZEEBE_ADDRESS = os.environ.get("ZEEBE_ADDRESS", "localhost:26500")
 OPERATE_URL = os.environ.get("OPERATE_URL", "http://localhost:8080")
@@ -147,42 +154,91 @@ async def upload_spec_file(file: UploadFile = File(...)):
     return {"filename": filename, "text": text}
 
 
+async def _run_local_pipeline(job_id: str, prompt: str, use_distilled: bool) -> None:
+    """Fallback local execution mirroring the BPMN flow when Camunda Zeebe is offline."""
+    try:
+        r1 = await asyncio.to_thread(_sync_analyze_spec, job_id, prompt)
+        if r1.get("rejected"):
+            return
+
+        r2 = await asyncio.to_thread(
+            _sync_generate_verilog,
+            job_id,
+            r1["spec_path"],
+            r1["module_name"],
+            r1["category"],
+            use_distilled,
+        )
+
+        retry_count = 0
+        r3 = {"passed": False, "sim_stage": "sim", "sim_log": ""}
+        while True:
+            r3 = await asyncio.to_thread(
+                _sync_verify_eda, job_id, r2["rtl_path"], r2["tb_path"], r2["tb_module"]
+            )
+            if r3.get("passed") or retry_count >= 3:
+                break
+            r_rep = await asyncio.to_thread(
+                _sync_reflection_repair,
+                job_id,
+                r2["rtl_path"],
+                r2["tb_path"],
+                r2["tb_module"],
+                r3.get("sim_stage", "sim"),
+                r3.get("sim_log", ""),
+                retry_count,
+            )
+            retry_count = r_rep.get("retry_count", retry_count + 1)
+
+        await asyncio.to_thread(
+            _sync_generate_diagrams,
+            job_id,
+            r2["rtl_path"],
+            r2["module_name"],
+            bool(r3.get("passed")),
+            r2["tb_path"],
+        )
+    except Exception as exc:
+        update_job(job_id, status="error", step_label=f"Local pipeline error: {exc}")
+
+
 @app.post("/api/generate")
 async def start_generation(req: GenerateRequest):
     prompt = req.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Prompt cannot be empty.")
 
-    if not await _ensure_bpmn_deployed():
-        raise HTTPException(
-            status_code=503,
-            detail="Camunda Zeebe is not ready yet. Make sure Docker Compose is running on localhost:26500.",
-        )
-
     job_id = uuid.uuid4().hex[:10]
     create_job(job_id, prompt, use_distilled=req.use_distilled)
 
-    try:
-        res = await _zeebe_client.run_process(
-            bpmn_process_id="spec2rtl_process",
-            variables={
+    if await _ensure_bpmn_deployed():
+        try:
+            res = await _zeebe_client.run_process(
+                bpmn_process_id="spec2rtl_process",
+                variables={
+                    "job_id": job_id,
+                    "prompt": prompt,
+                    "use_distilled": req.use_distilled,
+                    "rejected": False,
+                    "passed": False,
+                    "retry_count": 0,
+                },
+            )
+            process_key = str(getattr(res, "process_instance_key", "") or res)
+            update_job(job_id, process_instance_key=process_key, status="running")
+            return {
                 "job_id": job_id,
-                "prompt": prompt,
-                "use_distilled": req.use_distilled,
-                "rejected": False,
-                "passed": False,
-                "retry_count": 0,
-            },
-        )
-        process_key = str(getattr(res, "process_instance_key", "") or res)
-        update_job(job_id, process_instance_key=process_key, status="running")
-    except Exception as exc:
-        update_job(job_id, status="error", step_label=f"Camunda error: {exc}")
-        raise HTTPException(status_code=500, detail=f"Failed to start Camunda process: {exc}")
+                "process_instance_key": process_key,
+                "operate_url": OPERATE_URL,
+            }
+        except Exception:
+            pass
 
+    update_job(job_id, process_instance_key="local-cli", status="running")
+    asyncio.create_task(_run_local_pipeline(job_id, prompt, req.use_distilled))
     return {
         "job_id": job_id,
-        "process_instance_key": process_key,
+        "process_instance_key": "local-cli",
         "operate_url": OPERATE_URL,
     }
 
