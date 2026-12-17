@@ -302,6 +302,8 @@ class SpecAnalyzer:
             return "GRAY_COUNTER"
         if any(TuKhoa in VanBan for TuKhoa in ["stopwatch", "dong ho", "7 doan", "7-segment", "seg", "led 7"]):
             return "STOPWATCH"
+        if any(TuKhoa in VanBan for TuKhoa in ["clock_divider", "clock divider", "chia tan", "chia xung", "freq_div", "frequency divider"]):
+            return "CLOCK_DIVIDER"
         if any(TuKhoa in VanBan for TuKhoa in ["counter", "dem len", "dem xuong", "up down", "up_down", "dem 1 bit", "dem 4 bit", "dem 8 bit", "dem nhi phan"]) or (re.search(r"\b(?:bo\s+dem|mach\s+dem)\b", VanBan) and not any(f in VanBan for f in ["fifo", "buffer", "hang doi", "queue"])):
             return "COUNTER"
         if any(TuKhoa in VanBan for TuKhoa in ["shift", "thanh ghi dich", "thanh ghi", "dich trai", "dich phai", "sipo", "piso"]):

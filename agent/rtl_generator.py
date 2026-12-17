@@ -31,12 +31,13 @@ class RTLPortEnforcer:
         if not CongSpec or not NoiDungRtl:
             return NoiDungRtl
 
-        KhopModule = re.search(r"module\s+([A-Za-z0-9_]+)\s*\((.*?)\);", NoiDungRtl, re.DOTALL)
+        KhopModule = re.search(r"module\s+([A-Za-z0-9_]+)\s*(#\(\s*.*?\s*\))?\s*\((.*?)\);", NoiDungRtl, re.DOTALL)
         if not KhopModule:
             return NoiDungRtl
 
         TenModule = KhopModule.group(1)
-        KhoiKhaiBaoCong = KhopModule.group(2)
+        ParamBlock = (KhopModule.group(2) or "").strip()
+        KhoiKhaiBaoCong = KhopModule.group(3)
         PhanConLai = NoiDungRtl[KhopModule.end():]
 
         # Bước 1: Phân tích các cổng hiện có trong phần khai báo header của RTL
@@ -45,13 +46,20 @@ class RTLPortEnforcer:
         DanhSachCongRtl = []
         for Dong in KhoiCongSach.split(","):
             Dong = Dong.strip()
-            KhopCong = re.search(r"(input|output)\s+(?:wire|reg)?\s*(?:\[\s*(\d+)\s*:\s*(\d+)\s*\])?\s*([A-Za-z0-9_]+)", Dong)
+            KhopCong = re.search(
+                r"\b(input|output|inout)\s+(?:(?:wire|reg|logic|signed|unsigned)\s+)*(?:\[\s*([^:\]]+)\s*:\s*([^\]]+)\s*\]\s*)?([A-Za-z_][A-Za-z0-9_]*)",
+                Dong,
+            )
             if KhopCong:
                 HuongCong, Msb, Lsb, TenCong = KhopCong.groups()
-                DoRong = abs(int(Msb) - int(Lsb)) + 1 if (Msb and Lsb) else 1
-                DanhSachCongRtl.append({"name": TenCong, "direction": HuongCong, "width": DoRong, "msb": Msb, "lsb": Lsb, "raw": Dong})
+                if Msb and Lsb and Msb.strip().isdigit() and Lsb.strip().isdigit():
+                    DoRong = abs(int(Msb) - int(Lsb)) + 1
+                else:
+                    DoRong = 1
+                is_signed = bool(re.search(r"\bsigned\b", Dong))
+                DanhSachCongRtl.append({"name": TenCong, "direction": HuongCong, "width": DoRong, "msb": Msb, "lsb": Lsb, "signed": is_signed, "raw": Dong})
 
-        TenRtlThuong = {Cong["name"].lower() for Cong in DanhSachCongRtl}
+        TenRtlThuong = {Cong["name"].lower(): Cong for Cong in DanhSachCongRtl}
         TenSpecThuong = {Cong["name"].lower() for Cong in CongSpec}
 
         CongThua = [Cong for Cong in DanhSachCongRtl if Cong["name"].lower() not in TenSpecThuong]
@@ -69,9 +77,12 @@ class RTLPortEnforcer:
                 KieuBien = "wire" if CoGanAssign else "reg "
             else:
                 KieuBien = "wire"
-            KhaiBaoCongMoi.append(f"    {Cong['direction']:6} {KieuBien} {ChuoiDoRong}{Cong['name']}")
+            rtl_match = TenRtlThuong.get(Cong["name"].lower())
+            signed_kw = "signed " if (rtl_match and rtl_match.get("signed")) else ""
+            KhaiBaoCongMoi.append(f"    {Cong['direction']:6} {KieuBien} {signed_kw}{ChuoiDoRong}{Cong['name']}")
 
-        HeaderMoi = f"module {TenModule} (\n" + ",\n".join(KhaiBaoCongMoi) + "\n);\n"
+        ParamStr = f"{ParamBlock} " if ParamBlock else ""
+        HeaderMoi = f"module {TenModule} {ParamStr}(\n" + ",\n".join(KhaiBaoCongMoi) + "\n);\n"
 
         KhaiBaoNoiBo = []
         for Cong in CongThua:
