@@ -173,7 +173,7 @@ def _extract_verilog_code(raw_text):
     for blk in blocks:
         if re.search(r"\bmodule\b", blk) and re.search(r"\bendmodule\b", blk):
             return blk.strip()
-    m = re.search(r"((?:`timescale[^\n]*\n\s*)?\bmodule\b[\s\S]*?\bendmodule\b)", raw_text)
+    m = re.search(r"((?:`timescale[^\n]*\n\s*)?\bmodule\b[\s\S]*\bendmodule\b)", raw_text)
     if m:
         return m.group(1).strip()
     return None

@@ -1,0 +1,199 @@
+{
+  "verilog_eval_commit": "c498220d0a52248f8e3fdffe279075215bde2da6",
+  "rtllm_commit": "51ed553d0ffd32797a1a0a13e051656bf302c81f",
+  "verilog_eval_remote": "https://github.com/NVlabs/verilog-eval",
+  "rtllm_remote": "https://github.com/hkust-zhiyao/RTLLM",
+  "tasks": {
+    "rtllm1_adder_16bit": {
+      "source": "HKUST RTLLM",
+      "module_name": "adder_16bit",
+      "status": "found",
+      "upstream": "Arithmetic\\Adder\\adder_16bit\\testbench.v"
+    },
+    "rtllm1_adder_32bit": {
+      "source": "HKUST RTLLM",
+      "module_name": "adder_32bit",
+      "status": "found",
+      "upstream": "Arithmetic\\Adder\\adder_32bit\\testbench.v"
+    },
+    "rtllm1_adder_8bit": {
+      "source": "HKUST RTLLM",
+      "module_name": "adder_8bit",
+      "status": "found",
+      "upstream": "Arithmetic\\Adder\\adder_8bit\\testbench.v"
+    },
+    "rtllm1_signal_generator": {
+      "source": "HKUST RTLLM",
+      "module_name": "signal_generator",
+      "assets": [
+        "tri_gen.txt"
+      ],
+      "status": "found",
+      "upstream": "Miscellaneous\\Signal generation\\signal_generator\\testbench.v"
+    },
+    "rtllm2_JC_counter": {
+      "source": "HKUST RTLLM",
+      "module_name": "JC_counter",
+      "status": "found",
+      "upstream": "Control\\Counter\\JC_counter\\testbench.v"
+    },
+    "rtllm2_RAM": {
+      "source": "HKUST RTLLM",
+      "module_name": "RAM",
+      "status": "found",
+      "upstream": "Miscellaneous\\RISC-V\\RAM\\testbench.v"
+    },
+    "rtllm2_accu": {
+      "source": "HKUST RTLLM",
+      "module_name": "accu",
+      "status": "found",
+      "upstream": "Arithmetic\\Accumulator\\accu\\testbench.v"
+    },
+    "rtllm2_adder_pipe_64bit": {
+      "source": "HKUST RTLLM",
+      "module_name": "adder_pipe_64bit",
+      "status": "found",
+      "upstream": "Arithmetic\\Adder\\adder_pipe_64bit\\testbench.v"
+    },
+    "rtllm2_alu": {
+      "source": "HKUST RTLLM",
+      "module_name": "alu",
+      "assets": [
+        "reference.dat"
+      ],
+      "status": "found",
+      "upstream": "Miscellaneous\\RISC-V\\alu\\testbench.v"
+    },
+    "rtllm2_asyn_fifo": {
+      "source": "HKUST RTLLM",
+      "module_name": "dual_port_RAM",
+      "assets": [
+        "rempty.txt",
+        "tdata.txt",
+        "wfull.txt"
+      ],
+      "status": "found",
+      "upstream": "Memory\\FIFO\\asyn_fifo\\testbench.v"
+    },
+    "ve_Prob001_zero": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "zero",
+      "status": "found",
+      "upstream": "Prob001_zero_ref.sv + Prob001_zero_test.sv"
+    },
+    "ve_Prob002_m2014_q4i": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "m2014_q4i",
+      "status": "found",
+      "upstream": "Prob002_m2014_q4i_ref.sv + Prob002_m2014_q4i_test.sv"
+    },
+    "ve_Prob003_step_one": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "step_one",
+      "status": "found",
+      "upstream": "Prob003_step_one_ref.sv + Prob003_step_one_test.sv"
+    },
+    "ve_Prob004_vector2": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "vector2",
+      "status": "found",
+      "upstream": "Prob004_vector2_ref.sv + Prob004_vector2_test.sv"
+    },
+    "ve_Prob005_notgate": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "notgate",
+      "status": "found",
+      "upstream": "Prob005_notgate_ref.sv + Prob005_notgate_test.sv"
+    },
+    "ve_Prob006_vectorr": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "vectorr",
+      "status": "found",
+      "upstream": "Prob006_vectorr_ref.sv + Prob006_vectorr_test.sv"
+    },
+    "ve_Prob007_wire": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "wire_mod",
+      "status": "found",
+      "upstream": "Prob007_wire_ref.sv + Prob007_wire_test.sv"
+    },
+    "ve_Prob008_m2014_q4h": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "m2014_q4h",
+      "status": "found",
+      "upstream": "Prob008_m2014_q4h_ref.sv + Prob008_m2014_q4h_test.sv"
+    },
+    "ve_Prob009_popcount3": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "popcount3",
+      "status": "found",
+      "upstream": "Prob009_popcount3_ref.sv + Prob009_popcount3_test.sv"
+    },
+    "ve_Prob010_mt2015_q4a": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "mt2015_q4a",
+      "status": "found",
+      "upstream": "Prob010_mt2015_q4a_ref.sv + Prob010_mt2015_q4a_test.sv"
+    },
+    "ve_Prob011_norgate": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "norgate",
+      "status": "found",
+      "upstream": "Prob011_norgate_ref.sv + Prob011_norgate_test.sv"
+    },
+    "ve_Prob012_xnorgate": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "xnorgate",
+      "status": "found",
+      "upstream": "Prob012_xnorgate_ref.sv + Prob012_xnorgate_test.sv"
+    },
+    "ve_Prob013_m2014_q4e": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "m2014_q4e",
+      "status": "found",
+      "upstream": "Prob013_m2014_q4e_ref.sv + Prob013_m2014_q4e_test.sv"
+    },
+    "ve_Prob014_andgate": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "andgate",
+      "status": "found",
+      "upstream": "Prob014_andgate_ref.sv + Prob014_andgate_test.sv"
+    },
+    "ve_Prob015_vector1": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "vector1",
+      "status": "found",
+      "upstream": "Prob015_vector1_ref.sv + Prob015_vector1_test.sv"
+    },
+    "ve_Prob016_m2014_q4j": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "m2014_q4j",
+      "status": "found",
+      "upstream": "Prob016_m2014_q4j_ref.sv + Prob016_m2014_q4j_test.sv"
+    },
+    "ve_Prob017_mux2to1v": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "mux2to1v",
+      "status": "found",
+      "upstream": "Prob017_mux2to1v_ref.sv + Prob017_mux2to1v_test.sv"
+    },
+    "ve_Prob018_mux256to1": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "mux256to1",
+      "status": "found",
+      "upstream": "Prob018_mux256to1_ref.sv + Prob018_mux256to1_test.sv"
+    },
+    "ve_Prob019_m2014_q4f": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "m2014_q4f",
+      "status": "found",
+      "upstream": "Prob019_m2014_q4f_ref.sv + Prob019_m2014_q4f_test.sv"
+    },
+    "ve_Prob020_mt2015_eq2": {
+      "source": "NVIDIA VerilogEval",
+      "module_name": "mt2015_eq2",
+      "status": "found",
+      "upstream": "Prob020_mt2015_eq2_ref.sv + Prob020_mt2015_eq2_test.sv"
+    }
+  }
+}

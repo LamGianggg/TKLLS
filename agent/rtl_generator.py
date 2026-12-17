@@ -59,8 +59,31 @@ class RTLPortEnforcer:
                 is_signed = bool(re.search(r"\bsigned\b", Dong))
                 DanhSachCongRtl.append({"name": TenCong, "direction": HuongCong, "width": DoRong, "msb": Msb, "lsb": Lsb, "signed": is_signed, "raw": Dong})
 
+        # Header kiểu cũ không-ANSI (vd `module adder_32bit(A, B, S, C32);` rồi
+        # mới khai báo `input [32:1] A;` trong thân): danh sách cổng trong ngoặc
+        # không chứa từ khóa hướng input/output nên parse được 0/trừ rất ít mục.
+        # Ép lại header ANSI lúc này sẽ làm hỏng code (khai báo cũ mâu thuẫn
+        # danh sách cổng mới) -> giữ nguyên bản gốc, coi như đã khớp cấu trúc.
+        CacMucCong = [Dong.strip() for Dong in KhoiCongSach.split(",") if Dong.strip()]
+        if len(DanhSachCongRtl) < len(CacMucCong):
+            return NoiDungRtl
+
         TenRtlThuong = {Cong["name"].lower(): Cong for Cong in DanhSachCongRtl}
         TenSpecThuong = {Cong["name"].lower() for Cong in CongSpec}
+
+        # Rào chắn an toàn: nếu SpecAnalyzer trích cổng rác (vd chỉ một cổng tên
+        # "t" từ văn bản tiếng Việt) khiến tập cổng spec KHÔNG giao với cổng RTL,
+        # việc viết lại header sẽ phá hủy giao diện thật -> giữ nguyên RTL gốc.
+        # Chỉ áp dụng khi danh sách cổng trích được bất thường (<= 2 cổng hoặc
+        # mọi tên cổng đều ngắn); trường hợp RTL dùng tên khác spec nhưng spec
+        # trích đúng (vd clock/reset_n vs clk/rst) vẫn phải ép cổng bình thường.
+        if (
+            DanhSachCongRtl
+            and CongSpec
+            and not (TenSpecThuong & set(TenRtlThuong))
+            and (len(CongSpec) <= 2 or all(len(Cong["name"]) <= 2 for Cong in CongSpec))
+        ):
+            return NoiDungRtl
 
         CongThua = [Cong for Cong in DanhSachCongRtl if Cong["name"].lower() not in TenSpecThuong]
         CongThieu = [Cong for Cong in CongSpec if Cong["name"].lower() not in TenRtlThuong]

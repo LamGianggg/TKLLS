@@ -42,7 +42,7 @@ class EDASimulator:
         DuongDanTuyetDoi = [os.path.abspath(File) for File in DanhSachFileVerilog]
 
         # 1. Biên dịch (`iverilog -o <top>.vvp <files...>`): phát hiện lỗi cú pháp / thiếu port / thiếu module
-        LenhBienDich = [self.iverilog["iverilog"], "-o", FileVvpDauRa] + DuongDanTuyetDoi
+        LenhBienDich = [self.iverilog["iverilog"], "-g2012", "-o", FileVvpDauRa] + DuongDanTuyetDoi
         try:
             KetQuaBienDich = subprocess.run(LenhBienDich, cwd=self.sim_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
             XuatBienDich = KetQuaBienDich.stdout.decode('utf-8', errors='replace') if KetQuaBienDich.stdout else ""
@@ -105,9 +105,15 @@ class EDASimulator:
         KhopThatBai = re.search(r"Failed Assertions\s*:\s*([1-9]\d*)", KetQuaXuat)
         if KhopThatBai:
             CoLoi = True
+        # Marker của golden TB upstream: VerilogEval "Mismatches: N in ...",
+        # RTLLM "Test completed with N ... failures" / "====Error===="
+        if re.search(r"Mismatches:\s*[1-9]\d*\s+in", KetQuaXuat):
+            CoLoi = True
+        if re.search(r"Test completed with\s*[1-9]\d*", KetQuaXuat) or re.search(r"={3,}\s*Error\s*={3,}", KetQuaXuat):
+            CoLoi = True
 
         # Điều kiện PASS: có dấu hiệu thành công hoặc kết thúc sạch ($finish, exit 0) VÀ tuyệt đối không có bất kỳ lỗi nào
-        ThanhCong = any(DauHieu in KetQuaXuat for DauHieu in ["[SUCCESS]", "PASSED", "Passed", "All tests passed", "TEST PASSED", "[HARNESS PASS]"])
+        ThanhCong = any(DauHieu in KetQuaXuat for DauHieu in ["[SUCCESS]", "PASSED", "Passed", "All tests passed", "TEST PASSED", "[HARNESS PASS]"]) or bool(re.search(r"Mismatches:\s*0\s+in", KetQuaXuat))
         KetThucSach = KetQuaMoPhong.returncode == 0 and ("$finish" in KetQuaXuat or ThanhCong) and not CoLoi
         DatChuan = (ThanhCong or KetThucSach) and not CoLoi
         DanhSachLoi = [Dong.strip() for Dong in KetQuaXuat.splitlines() if any(TuKhoa in Dong for TuKhoa in TuKhoaLoi)]
@@ -143,7 +149,7 @@ class EDASimulator:
         
         # 1. Biên dịch `vlog -work work <files...>`
         LenhVlog = self.modelsim["vlog"]
-        LenhBienDich = [LenhVlog, "-work", "work"] + DuongDanTuyetDoi
+        LenhBienDich = [LenhVlog, "-sv", "-work", "work"] + DuongDanTuyetDoi
         try:
             KetQuaBienDich = subprocess.run(LenhBienDich, cwd=self.sim_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
             KetQuaXuatVlog = KetQuaBienDich.stdout.decode('utf-8', errors='replace') if KetQuaBienDich.stdout else ""
@@ -210,9 +216,15 @@ class EDASimulator:
         KhopThatBai = re.search(r"Failed Assertions\s*:\s*([1-9]\d*)", KetQuaXuatVsim)
         if KhopThatBai:
             CoLoi = True
+        # Marker của golden TB upstream: VerilogEval "Mismatches: N in ...",
+        # RTLLM "Test completed with N ... failures" / "====Error===="
+        if re.search(r"Mismatches:\s*[1-9]\d*\s+in", KetQuaXuatVsim):
+            CoLoi = True
+        if re.search(r"Test completed with\s*[1-9]\d*", KetQuaXuatVsim) or re.search(r"={3,}\s*Error\s*={3,}", KetQuaXuatVsim):
+            CoLoi = True
 
         # Điều kiện PASS: có marker PASS hoặc kết thúc sạch (Simulation complete / $finish / returncode 0) và không có CoLoi
-        ThanhCong = any(DauHieu in KetQuaXuatVsim for DauHieu in ["[SUCCESS]", "PASSED", "Passed", "passed", "TEST PASSED", "All tests passed", "[HARNESS PASS]"])
+        ThanhCong = any(DauHieu in KetQuaXuatVsim for DauHieu in ["[SUCCESS]", "PASSED", "Passed", "passed", "TEST PASSED", "All tests passed", "[HARNESS PASS]"]) or bool(re.search(r"Mismatches:\s*0\s+in", KetQuaXuatVsim))
         KetThucSach = ("$finish" in KetQuaXuatVsim or "Simulation complete" in KetQuaXuatVsim or KetQuaMoPhong.returncode == 0) and not CoLoi and ("$finish" in KetQuaXuatVsim or ThanhCong)
 
         DatChuan = (ThanhCong or KetThucSach) and not CoLoi

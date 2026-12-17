@@ -1472,7 +1472,8 @@ class KnowledgeMatcher:
 
         return MauTotNhat, LoaiKhop, round(DoTinCayCaoNhat, 3), MauDuyNhat
 
-    def search(self, VanBanSpec, TopK=3, spec_text=None, top_k=None, mode="hybrid"):
+    def search(self, VanBanSpec, TopK=3, spec_text=None, top_k=None, mode="hybrid",
+               synchronous_reset=None, asynchronous_reset=None, sequential=None):
         """
         Ham giao dien chinh tim kiem mach phu hop nhat trong CSDL tri thuc (mac dinh Hybrid RRF).
 
@@ -1480,12 +1481,38 @@ class KnowledgeMatcher:
             VanBanSpec / spec_text (str): Dac ta yeu cau dau vao.
             TopK / top_k (int): So luong mau goi y can lay.
             mode (str): Che do truy xuat (mac dinh 'hybrid').
+            synchronous_reset / asynchronous_reset / sequential: bo loc them
+                (port tu branch 14b-vllm-camunda) — loc hau ky tren danh sach
+                xep hang cua search_by_mode theo dong nhip/canh reset cua RTL.
         Output:
             tuple[dict | None, str, float, list[dict]]: Tuong tu `search_by_mode`.
         """
         VanBanCanTim = spec_text if spec_text is not None else VanBanSpec
         SoLuongCanLay = top_k if top_k is not None else TopK
-        return self.search_by_mode(VanBanCanTim, mode=mode, top_k=SoLuongCanLay)
+        best, match_kind, match_conf, ranked = self.search_by_mode(
+            VanBanCanTim, mode=mode, top_k=SoLuongCanLay)
+        if sequential is not None or synchronous_reset:
+            def _hop_le(x):
+                rtl = x.get("golden_rtl") or ""
+                if sequential is False and (
+                    x.get("is_sequential") is True
+                    or re.search(r"\b(?:posedge|negedge)\b", rtl)
+                ):
+                    return False
+                if sequential is True and x.get("is_sequential") is False:
+                    return False
+                if synchronous_reset and re.search(
+                    r"@\s*\([^)]*\b(?:pos|neg)edge\b[^)]*\b(?:pos|neg)edge\b", rtl, re.I
+                ):
+                    return False
+                return True
+
+            ranked = [x for x in ranked if _hop_le(x)]
+            if ranked:
+                best = ranked[0]
+            else:
+                best, match_kind, match_conf = None, "CUSTOM", 0.0
+        return best, match_kind, match_conf, ranked
 
     def format_rag_context(self, spec_text, top_k=2):
         """
