@@ -1,11 +1,9 @@
 @echo off
 cd /d "%~dp0.."
-echo [1/2] Starting Camunda 8 Self-Managed (Docker)...
-docker compose -f camunda_web\docker-compose.yml up -d
+echo Starting Spec2RTL Web App (Local Mode - No Docker Desktop required)...
+echo Web UI: http://127.0.0.1:8000
+echo (Keep this window open while using the web app)
 echo.
-echo [2/2] Starting Spec2RTL Web App on http://localhost:8000 ...
-echo       Camunda Operate UI: http://localhost:8080
-echo       (Keep this window open while using the web app)
-echo.
-python -m uvicorn camunda_web.app:app --host 0.0.0.0 --port 8000
+start "" http://127.0.0.1:8000
+python -m uvicorn camunda_web.app:app --host 127.0.0.1 --port 8000
 pause

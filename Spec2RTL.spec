@@ -3,14 +3,14 @@
 
 a = Analysis(
     ['camunda_web/desktop_app.py'],
-    pathex=['camunda_web', 'agent'],
+    pathex=['.', 'camunda_web', 'agent'],
     binaries=[],
     datas=[('camunda_web/static', 'camunda_web/static'), ('camunda_web/spec2rtl_process.bpmn', 'camunda_web'), ('camunda_web/docker-compose.yml', 'camunda_web'), ('agent', 'agent')],
-    hiddenimports=['uvicorn.logging', 'uvicorn.loops.auto', 'uvicorn.protocols.http.auto', 'uvicorn.lifespan.on'],
+    hiddenimports=['camunda_web.app', 'camunda_web.worker', 'camunda_web.diagram_gen', 'camunda_web.eda_env', 'camunda_web.job_store', 'camunda_web.vcd_parser', 'uvicorn.logging', 'uvicorn.loops.auto', 'uvicorn.protocols.http.auto', 'uvicorn.lifespan.on'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['PySide6', 'PyQt5', 'PyQt6', 'PySide2'],
     noarchive=False,
     optimize=0,
 )

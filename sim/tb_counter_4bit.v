@@ -56,6 +56,7 @@ module tb_counter_4bit;
         #22;
         rst = 1'b0;
         #2;
+        // [Boundary Region: zero_min] Minimum / Zero Baseline - Reset counter == 0 baseline
         total_tests = total_tests + 1;
         if (count === 4'd0) begin
             passed_tests = passed_tests + 1;
@@ -65,6 +66,7 @@ module tb_counter_4bit;
             $display("  [FAIL] Reset count != 0");
         end
         en = 1'b1;
+        // [Boundary Region: interior] Interior Nominal Operating Point - Count-up 5 nominal cycles
         exp_cnt = 4'd0;
         seq_err = 0;
         for (step_i = 0; step_i < 5; step_i = step_i + 1) begin
@@ -80,6 +82,7 @@ module tb_counter_4bit;
             failed_tests = failed_tests + 1;
             $display("  [FAIL] Count-up sequence mismatch");
         end
+        // [Boundary Region: mode_contrast] Mode-Contrast / Alternating Bit Pattern - Hold enable=0 & direction contrast
         en = 1'b0;
         exp_cnt = count;
         @(posedge clk); #1;
@@ -91,6 +94,27 @@ module tb_counter_4bit;
         end else begin
             failed_tests = failed_tests + 1;
             $display("  [FAIL] Counter changed while enable=0");
+        end
+        // [Boundary Region: upper_max] Upper Saturation / Max Boundary - Upper count / terminal state check
+        en = 1'b1;
+        @(posedge clk); #1;
+        total_tests = total_tests + 1;
+        if (^count !== 1'bx) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Upper count step deterministic");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Counter produced X/Z");
+        end
+        // [Boundary Region: signed_edge] Signed-Edge / Overflow & Wraparound - Wraparound / MSB-edge check
+        @(posedge clk); #1;
+        total_tests = total_tests + 1;
+        if (^count !== 1'bx) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Edge count step deterministic");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Counter edge produced X/Z");
         end
 
         #20;

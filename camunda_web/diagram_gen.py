@@ -51,6 +51,7 @@ def generate_logic_svg(verilog_path: str, top_module: Optional[str] = None) -> T
             capture_output=True,
             text=True,
             timeout=45,
+            shell=(os.name == "nt" and not yosys_bin.lower().endswith(".exe")),
         )
         if proc_yosys.returncode != 0 or not os.path.exists(json_path):
             err = (proc_yosys.stderr or proc_yosys.stdout or "Yosys synthesis failed").strip()
@@ -61,7 +62,7 @@ def generate_logic_svg(verilog_path: str, top_module: Optional[str] = None) -> T
             capture_output=True,
             text=True,
             timeout=30,
-            shell=netlistsvg_bin.lower().endswith((".cmd", ".bat")),
+            shell=(os.name == "nt" and not netlistsvg_bin.lower().endswith(".exe")),
         )
         if proc_svg.returncode != 0 or not os.path.exists(svg_path):
             err = (proc_svg.stderr or proc_svg.stdout or "netlistsvg failed").strip()

@@ -1,0 +1,9 @@
+# 4-Bit Up Counter (counter_4bit)
+## 1. Inputs:
+- clk: Clock
+- rst: Active-high synchronous reset
+- en: Count enable
+## 2. Outputs:
+- [3:0] count: 4-bit counter output
+## 3. Behavior:
+- On posedge clk, if rst is 1 reset count to 0; else if en is 1 increment count by 1.

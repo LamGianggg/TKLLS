@@ -1,0 +1,3 @@
+Thiết kế
+D-Flipflop với 2 loại là Master–Slave latches và Positive Edge-triggered D-FF từ
+các gate cơ bản như NOR/NAND
