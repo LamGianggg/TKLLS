@@ -1,5 +1,6 @@
 """Generate Logic Schematic SVG (Yosys + netlistsvg) and Mermaid Block/FSM diagrams from Verilog."""
 
+import json
 import os
 import re
 import subprocess
@@ -9,9 +10,28 @@ from typing import Dict, List, Optional, Tuple
 from eda_env import setup_eda_path
 
 
-def generate_logic_svg(verilog_path: str, top_module: Optional[str] = None) -> Tuple[str, str]:
+def _count_netlist_cells(json_path: str) -> int:
+    """Count total synthesized cells across modules in a Yosys JSON netlist."""
+    try:
+        with open(json_path, "r", encoding="utf-8", errors="replace") as f:
+            data = json.load(f)
+        modules = data.get("modules") or {}
+        if not isinstance(modules, dict):
+            return -1
+        return sum(len((mod.get("cells") or {})) for mod in modules.values() if isinstance(mod, dict))
+    except Exception:
+        return -1
+
+
+def generate_logic_svg(
+    verilog_path: str,
+    top_module: Optional[str] = None,
+    max_gate_cells: int = 200,
+) -> Tuple[str, str]:
     """
-    Convert a Verilog file into a Gate/RTL Logic Schematic SVG using Yosys + netlistsvg.
+    Convert a Verilog file into a Logic Schematic SVG using Yosys + netlistsvg.
+    Maps small/medium circuits down to IEEE logic gates (AND/OR/NOT/XOR/NAND/NOR/DFF)
+    and automatically falls back to RTL operator blocks if gate count exceeds max_gate_cells.
     Returns (svg_text, error_message).
     """
     tools = setup_eda_path()
@@ -26,38 +46,69 @@ def generate_logic_svg(verilog_path: str, top_module: Optional[str] = None) -> T
         return "", f"Verilog file not found: {verilog_path}"
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        json_path = os.path.join(tmpdir, "netlist.json")
+        gate_json = os.path.join(tmpdir, "gate.json")
+        tech_json = os.path.join(tmpdir, "tech.json")
+        rtl_json = os.path.join(tmpdir, "rtl.json")
         svg_path = os.path.join(tmpdir, "diagram.svg")
 
         v_path_escaped = verilog_path.replace("\\", "/")
-        json_escaped = json_path.replace("\\", "/")
+        top_stmt = f"hierarchy -check -top {top_module}; " if top_module else ""
+        base_prefix = f'read_verilog "{v_path_escaped}"; {top_stmt}proc; opt; fsm; opt; memory; opt; '
 
-        if top_module:
-            yosys_script = (
-                f'read_verilog "{v_path_escaped}"; '
-                f'hierarchy -check -top {top_module}; '
-                f'proc; opt; fsm; opt; memory; opt; '
-                f'write_json "{json_escaped}"'
-            )
-        else:
-            yosys_script = (
-                f'read_verilog "{v_path_escaped}"; '
-                f'proc; opt; fsm; opt; memory; opt; '
-                f'write_json "{json_escaped}"'
-            )
+        selected_json = ""
+        last_err = ""
 
-        proc_yosys = subprocess.run(
-            [yosys_bin, "-q", "-p", yosys_script],
+        # Tier 1: Gate-level IEEE logic gates via techmap + abc
+        gate_esc = gate_json.replace("\\", "/")
+        gate_script = (
+            base_prefix
+            + f'techmap; opt; abc -g AND,OR,XOR,NAND,NOR,XNOR; opt_clean; write_json "{gate_esc}"'
+        )
+        proc_gate = subprocess.run(
+            [yosys_bin, "-q", "-p", gate_script],
             capture_output=True,
             text=True,
             timeout=45,
         )
-        if proc_yosys.returncode != 0 or not os.path.exists(json_path):
-            err = (proc_yosys.stderr or proc_yosys.stdout or "Yosys synthesis failed").strip()
-            return "", f"Yosys error: {err[:600]}"
+        if proc_gate.returncode == 0 and os.path.exists(gate_json):
+            gate_cells = _count_netlist_cells(gate_json)
+            if 0 < gate_cells <= max_gate_cells:
+                selected_json = gate_json
+        else:
+            last_err = (proc_gate.stderr or proc_gate.stdout or "").strip()
+            # Tier 2: Only if ABC failed/unavailable, try techmap-only mapping
+            tech_esc = tech_json.replace("\\", "/")
+            tech_script = base_prefix + f'techmap; opt; opt_clean; write_json "{tech_esc}"'
+            proc_tech = subprocess.run(
+                [yosys_bin, "-q", "-p", tech_script],
+                capture_output=True,
+                text=True,
+                timeout=45,
+            )
+            if proc_tech.returncode == 0 and os.path.exists(tech_json):
+                tech_cells = _count_netlist_cells(tech_json)
+                if 0 < tech_cells <= max_gate_cells:
+                    selected_json = tech_json
+            else:
+                last_err = (proc_tech.stderr or proc_tech.stdout or last_err).strip()
+
+        # Tier 3: Clean RTL operator-block fallback for >max_gate_cells circuits or mapping failure
+        if not selected_json:
+            rtl_esc = rtl_json.replace("\\", "/")
+            rtl_script = base_prefix + f'write_json "{rtl_esc}"'
+            proc_rtl = subprocess.run(
+                [yosys_bin, "-q", "-p", rtl_script],
+                capture_output=True,
+                text=True,
+                timeout=45,
+            )
+            if proc_rtl.returncode != 0 or not os.path.exists(rtl_json):
+                err = (proc_rtl.stderr or proc_rtl.stdout or last_err or "Yosys synthesis failed").strip()
+                return "", f"Yosys error: {err[:600]}"
+            selected_json = rtl_json
 
         proc_svg = subprocess.run(
-            [netlistsvg_bin, json_path, "-o", svg_path],
+            [netlistsvg_bin, selected_json, "-o", svg_path],
             capture_output=True,
             text=True,
             timeout=30,

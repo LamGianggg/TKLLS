@@ -479,6 +479,67 @@ class TestSaasAndCloudProviders(unittest.TestCase):
         self.assertIn("fastapi", reqs)
         self.assertNotIn("pyzeebe", reqs)
 
+    def test_diagram_gen_gate_level_and_large_circuit_rtl_fallback(self):
+        import diagram_gen
+        import subprocess
+
+        def _write_fake_netlist(script: str, cell_count: int):
+            marker = 'write_json "'
+            idx = script.find(marker)
+            if idx != -1:
+                out_path = script[idx + len(marker) :].split('"', 1)[0]
+                cells = {f"c{i}": {"type": "$_AND_"} for i in range(cell_count)}
+                Path(out_path).write_text(
+                    json.dumps({"modules": {"top": {"cells": cells}}}),
+                    encoding="utf-8",
+                )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            v_file = Path(tmp) / "m.v"
+            v_file.write_text("module m(input a, input b, output y); assign y = a & b; endmodule\n", encoding="utf-8")
+
+            # Case 1: 12-cell circuit uses gate-level ABC output directly
+            calls_small = []
+
+            def fake_run_small(cmd, capture_output=True, text=True, timeout=30, shell=False):
+                calls_small.append(cmd)
+                if cmd[0] == "yosys":
+                    _write_fake_netlist(cmd[3], 12)
+                elif cmd[0] == "netlistsvg":
+                    Path(cmd[3]).write_text("<svg>gate</svg>", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            with patch.object(diagram_gen, "setup_eda_path", return_value={"yosys": "yosys", "netlistsvg": "netlistsvg"}):
+                with patch.object(diagram_gen.subprocess, "run", side_effect=fake_run_small):
+                    svg, err = diagram_gen.generate_logic_svg(str(v_file), top_module="m")
+            self.assertEqual(err, "")
+            self.assertEqual(svg, "<svg>gate</svg>")
+            self.assertEqual(len(calls_small), 2)
+            self.assertIn("abc -g AND,OR,XOR,NAND,NOR,XNOR", calls_small[0][3])
+            self.assertTrue(calls_small[1][1].endswith("gate.json"))
+
+            # Case 2: 250-cell circuit (>200) automatically falls back to RTL schematic
+            calls_large = []
+
+            def fake_run_large(cmd, capture_output=True, text=True, timeout=30, shell=False):
+                calls_large.append(cmd)
+                if cmd[0] == "yosys":
+                    _write_fake_netlist(cmd[3], 250 if "gate.json" in cmd[3] else 10)
+                elif cmd[0] == "netlistsvg":
+                    Path(cmd[3]).write_text("<svg>rtl</svg>", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            with patch.object(diagram_gen, "setup_eda_path", return_value={"yosys": "yosys", "netlistsvg": "netlistsvg"}):
+                with patch.object(diagram_gen.subprocess, "run", side_effect=fake_run_large):
+                    svg2, err2 = diagram_gen.generate_logic_svg(str(v_file), top_module="m")
+            self.assertEqual(err2, "")
+            self.assertEqual(svg2, "<svg>rtl</svg>")
+            self.assertEqual(len(calls_large), 3)
+            self.assertIn("gate.json", calls_large[0][3])
+            self.assertIn("rtl.json", calls_large[1][3])
+            self.assertNotIn("abc -g", calls_large[1][3])
+            self.assertTrue(calls_large[2][1].endswith("rtl.json"))
+
 
 if __name__ == "__main__":
     unittest.main()
