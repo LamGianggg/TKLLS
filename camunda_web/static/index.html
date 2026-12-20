@@ -229,24 +229,38 @@
               <label for="backendMode" class="font-semibold text-white">AI Backend:</label>
               <select id="backendMode" onchange="onBackendModeChange()"
                 class="rounded-lg bg-[#0F2444] border border-[#5A80C4] text-white px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:border-white">
-                <option value="auto">Tự động (Ưu tiên GPU Lab vLLM)</option>
-                <option value="remote_vllm">Lab GPU vLLM 14B</option>
+                <option value="auto">Tự động (Cloud Free / GPU Server / Local)</option>
+                <option value="cloud_api">Cloud API (Gemini / Groq / OpenRouter / OpenAI)</option>
+                <option value="remote_vllm">GPU Server vLLM 14B (Lab / Vast.ai / HF)</option>
                 <option value="local_gguf">Local Offline GGUF 14B</option>
-                <option value="openai_api">Cloud OpenAI API</option>
               </select>
 
-              <div id="remoteUrlWrap" class="flex items-center gap-1.5">
+              <div id="remoteUrlWrap" class="hidden flex flex-wrap items-center gap-1.5">
                 <input id="remoteUrlInput" type="text" value="http://127.0.0.1:18080"
                   onchange="checkHealth()"
-                  title="URL server vLLM GPU Lab (qua SSH tunnel hoặc LAN)"
+                  title="URL server vLLM GPU Lab / Vast.ai / HF Inference Endpoint"
                   class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-[#E3EEF9] px-2.5 py-1.5 text-xs font-mono w-48 focus:outline-none focus:border-white" />
+                <input id="remoteTokenInput" type="password" placeholder="Bearer/HF Token (tuỳ chọn)"
+                  title="Token xác thực cho HF Inference Endpoints hoặc server GPU có bảo mật"
+                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2.5 py-1.5 text-xs font-mono w-44 focus:outline-none" />
               </div>
 
-              <div id="openaiWrap" class="hidden flex items-center gap-1.5">
-                <input id="apiKeyInput" type="password" placeholder="sk-... (tuỳ chọn nếu đã set ENV)"
-                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2.5 py-1.5 text-xs font-mono w-44 focus:outline-none" />
-                <input id="apiModelInput" type="text" value="gpt-4o-mini" placeholder="Model"
-                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2.5 py-1.5 text-xs font-mono w-28 focus:outline-none" />
+              <div id="openaiWrap" class="hidden flex flex-wrap items-center gap-1.5">
+                <select id="apiProviderSelect" onchange="onCloudProviderChange()"
+                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2 py-1.5 text-xs font-medium focus:outline-none">
+                  <option value="gemini">Gemini (Free)</option>
+                  <option value="groq">Groq (Free)</option>
+                  <option value="openrouter">OpenRouter (Free)</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="custom">Custom URL</option>
+                </select>
+                <input id="apiKeyInput" type="password" placeholder="API Key (để trống nếu Server đã cấu hình)"
+                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2.5 py-1.5 text-xs font-mono w-48 focus:outline-none" />
+                <input id="apiModelInput" type="text" value="gemini-2.5-flash" placeholder="Model"
+                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2.5 py-1.5 text-xs font-mono w-36 focus:outline-none" />
+                <input id="apiBaseUrlInput" type="text" value="https://generativelanguage.googleapis.com/v1beta/openai" placeholder="Base URL"
+                  class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-[#E3EEF9] px-2.5 py-1.5 text-xs font-mono w-56 focus:outline-none" />
               </div>
 
               <button type="button" id="toggleTbBtn" onclick="toggleCustomTbDrawer()"
@@ -437,10 +451,45 @@
       }
     }
 
+    const CLOUD_PRESETS = {
+      gemini: {
+        base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+        model: "gemini-2.5-flash"
+      },
+      groq: {
+        base_url: "https://api.groq.com/openai/v1",
+        model: "llama-3.3-70b-versatile"
+      },
+      openrouter: {
+        base_url: "https://openrouter.ai/api/v1",
+        model: "qwen/qwen-2.5-coder-32b-instruct:free"
+      },
+      deepseek: {
+        base_url: "https://api.deepseek.com/v1",
+        model: "deepseek-chat"
+      },
+      openai: {
+        base_url: "https://api.openai.com/v1",
+        model: "gpt-4o-mini"
+      },
+      custom: {
+        base_url: "",
+        model: "gpt-4o-mini"
+      }
+    };
+
+    function onCloudProviderChange() {
+      const prov = document.getElementById("apiProviderSelect").value;
+      const preset = CLOUD_PRESETS[prov];
+      if (!preset) return;
+      document.getElementById("apiBaseUrlInput").value = preset.base_url;
+      document.getElementById("apiModelInput").value = preset.model;
+    }
+
     function onBackendModeChange() {
       const mode = document.getElementById("backendMode").value;
-      document.getElementById("remoteUrlWrap").classList.toggle("hidden", mode !== "auto" && mode !== "remote_vllm");
-      document.getElementById("openaiWrap").classList.toggle("hidden", mode !== "openai_api");
+      document.getElementById("remoteUrlWrap").classList.toggle("hidden", mode !== "remote_vllm");
+      document.getElementById("openaiWrap").classList.toggle("hidden", mode !== "cloud_api" && mode !== "openai_api");
     }
 
     function toggleCustomTbDrawer() {
@@ -485,12 +534,15 @@
         const aiEl = document.getElementById("aiBadge");
         if (h.remote_vllm && h.remote_vllm.ok) {
           aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>vLLM 14B Online</span>`;
+        } else if (h.cloud_api && h.cloud_api.configured) {
+          const prov = escapeHtml(h.cloud_api.provider || "cloud");
+          const mod = escapeHtml(h.cloud_api.model || "");
+          const label = mod ? `Cloud Free/API: ${prov} (${mod})` : `Cloud Free/API: ${prov}`;
+          aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>${label}</span>`;
         } else if (h.local_gguf && h.local_gguf.ok) {
           aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-500"></span><span>Local 14B GGUF</span>`;
-        } else if (h.openai_configured) {
-          aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-500"></span><span>OpenAI Cloud Ready</span>`;
         } else {
-          aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>Chưa kết nối GPU / GGUF</span>`;
+          aiEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>Nhập API Key để chạy</span>`;
         }
       } catch (e) {
         // ignore health check errors
@@ -871,6 +923,9 @@
 
       const backendMode = document.getElementById("backendMode").value;
       const remoteUrl = (document.getElementById("remoteUrlInput").value || "").trim();
+      const remoteApiKey = (document.getElementById("remoteTokenInput").value || "").trim();
+      const apiProvider = (document.getElementById("apiProviderSelect").value || "").trim();
+      const apiBaseUrl = (document.getElementById("apiBaseUrlInput").value || "").trim();
       const apiKey = (document.getElementById("apiKeyInput").value || "").trim();
       const apiModel = (document.getElementById("apiModelInput").value || "").trim();
       const customTb = (document.getElementById("customTbInput").value || "").trim();
@@ -884,6 +939,9 @@
             prompt,
             backend_mode: backendMode,
             remote_url: remoteUrl,
+            remote_api_key: remoteApiKey,
+            api_provider: apiProvider,
+            api_base_url: apiBaseUrl,
             api_key: apiKey,
             api_model: apiModel,
             custom_tb: customTb,

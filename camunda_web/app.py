@@ -33,14 +33,25 @@ if CAMUNDA_WEB_DIR not in sys.path:
 from eda_env import setup_eda_path
 from job_store import create_job, get_job, list_jobs, update_job
 from worker import (
+    CLOUD_PROVIDERS,
     DEFAULT_REMOTE_URL,
     build_worker,
+    get_cloud_api_status,
     get_local_gguf_status,
     probe_remote_vllm,
     run_embedded_workflow,
     set_transient_job_config,
     shutdown_local_llama,
 )
+
+MAX_PROMPT_CHARS = 15000
+
+
+def _max_concurrent_jobs() -> int:
+    try:
+        return max(1, int(os.environ.get("MAX_CONCURRENT_JOBS", "4").strip()))
+    except ValueError:
+        return 4
 
 ZEEBE_ADDRESS = os.environ.get("ZEEBE_ADDRESS", "localhost:26500")
 OPERATE_URL = os.environ.get("OPERATE_URL", "http://localhost:8080")
@@ -140,6 +151,9 @@ class GenerateRequest(BaseModel):
     remote_url: str = ""
     api_key: str = ""
     api_model: str = ""
+    api_provider: str = ""
+    api_base_url: str = ""
+    remote_api_key: str = ""
     custom_tb: str = ""
     tb_top: str = ""
     engine_mode: str = "auto"
@@ -158,8 +172,9 @@ async def health(remote_url: str = ""):
     tools = setup_eda_path()
     camunda_ready = await _ensure_camunda_ready()
     eff_remote = (remote_url or os.getenv("TKLLS_REMOTE_URL", "") or DEFAULT_REMOTE_URL).strip()
-    remote_status = await asyncio.to_thread(probe_remote_vllm, eff_remote, 0.9)
+    remote_status = await asyncio.to_thread(probe_remote_vllm, eff_remote, 0.4)
     local_status = await asyncio.to_thread(get_local_gguf_status)
+    cloud_status = get_cloud_api_status()
     return {
         "engine_mode": "camunda_zeebe" if camunda_ready else "embedded_bpmn",
         "configured_engine_mode": _configured_engine_mode(),
@@ -169,7 +184,9 @@ async def health(remote_url: str = ""):
         "pyzeebe_installed": HAS_PYZEEBE,
         "remote_vllm": remote_status,
         "local_gguf": local_status,
-        "openai_configured": bool(os.getenv("OPENAI_API_KEY", "").strip()),
+        "cloud_api": cloud_status,
+        "cloud_providers": list(CLOUD_PROVIDERS.keys()),
+        "openai_configured": bool(cloud_status.get("configured")),
         "tools": {k: bool(v) for k, v in tools.items()},
     }
 
@@ -230,6 +247,11 @@ async def start_generation(req: GenerateRequest):
     prompt = req.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Đặc tả mạch (prompt) không được để trống.")
+    if len(prompt) > MAX_PROMPT_CHARS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Đặc tả mạch quá dài ({len(prompt)} ký tự, tối đa {MAX_PROMPT_CHARS} ký tự).",
+        )
 
     req_engine = (req.engine_mode or _configured_engine_mode() or "auto").strip().lower()
     use_camunda = False
@@ -240,6 +262,14 @@ async def start_generation(req: GenerateRequest):
             status_code=503,
             detail="Camunda Zeebe chưa sẵn sàng trên localhost:26500. Hãy bật Docker hoặc chuyển sang Embedded BPMN.",
         )
+
+    if not use_camunda:
+        active_embedded = len([t for t in _embedded_tasks if not t.done()])
+        if active_embedded >= _max_concurrent_jobs():
+            raise HTTPException(
+                status_code=429,
+                detail="Hệ thống đang xử lý tối đa lượt thiết kế đồng thời, vui lòng thử lại sau vài giây.",
+            )
 
     eff_remote = (req.remote_url or os.getenv("TKLLS_REMOTE_URL", "") or DEFAULT_REMOTE_URL).strip()
     job_id = uuid.uuid4().hex[:10]
@@ -261,6 +291,9 @@ async def start_generation(req: GenerateRequest):
             remote_url=eff_remote,
             api_key=req.api_key,
             api_model=req.api_model,
+            api_provider=req.api_provider,
+            api_base_url=req.api_base_url,
+            remote_api_key=req.remote_api_key,
             custom_tb=req.custom_tb,
             tb_top=req.tb_top,
         )
@@ -294,6 +327,10 @@ async def start_generation(req: GenerateRequest):
                 req.api_model,
                 req.custom_tb,
                 req.tb_top,
+                None,
+                req.api_provider,
+                req.api_base_url,
+                req.remote_api_key,
             )
         )
         _embedded_tasks.add(task)

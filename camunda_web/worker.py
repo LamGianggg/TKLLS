@@ -71,6 +71,94 @@ from verilog_linter import VerilogLinter
 
 
 DEFAULT_REMOTE_URL = os.getenv("TKLLS_REMOTE_URL", "").strip() or "http://127.0.0.1:18080"
+DEFAULT_USER_AGENT = "Spec2RTL-Web/1.0"
+
+CLOUD_PROVIDERS: Dict[str, Dict[str, Any]] = {
+    "gemini": {
+        "label": "Google Gemini (Free Tier)",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "default_model": "gemini-2.5-flash",
+        "env_keys": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    },
+    "groq": {
+        "label": "Groq (Free Tier)",
+        "base_url": "https://api.groq.com/openai/v1",
+        "default_model": "llama-3.3-70b-versatile",
+        "env_keys": ("GROQ_API_KEY",),
+    },
+    "openrouter": {
+        "label": "OpenRouter (Free / Multi-Model)",
+        "base_url": "https://openrouter.ai/api/v1",
+        "default_model": "qwen/qwen-2.5-coder-32b-instruct:free",
+        "env_keys": ("OPENROUTER_API_KEY",),
+    },
+    "deepseek": {
+        "label": "DeepSeek API",
+        "base_url": "https://api.deepseek.com/v1",
+        "default_model": "deepseek-chat",
+        "env_keys": ("DEEPSEEK_API_KEY",),
+    },
+    "openai": {
+        "label": "OpenAI API",
+        "base_url": "https://api.openai.com/v1",
+        "default_model": "gpt-4o-mini",
+        "env_keys": ("OPENAI_API_KEY",),
+    },
+    "custom": {
+        "label": "Custom OpenAI-Compatible API",
+        "base_url": "",
+        "default_model": "gpt-4o-mini",
+        "env_keys": ("LLM_API_KEY", "OPENAI_API_KEY"),
+    },
+}
+
+
+def _normalize_openai_endpoint(base_url: str, suffix: str) -> str:
+    base = (base_url or "").strip().rstrip("/")
+    suf = "/" + (suffix or "").lstrip("/")
+    if not base:
+        return suf
+    if suf.startswith("/v1/") and (
+        base.endswith("/v1") or base.endswith("/openai") or base.endswith("/v1beta")
+    ):
+        suf = suf[3:]
+    return base + suf
+
+
+def _infer_provider_from_url(base_url: str) -> str:
+    low = (base_url or "").lower()
+    if "generativelanguage.googleapis.com" in low:
+        return "gemini"
+    if "api.groq.com" in low:
+        return "groq"
+    if "openrouter.ai" in low:
+        return "openrouter"
+    if "api.deepseek.com" in low:
+        return "deepseek"
+    if "api.openai.com" in low:
+        return "openai"
+    return "custom" if low else ""
+
+
+def get_cloud_api_status() -> Dict[str, Any]:
+    """Inspect server environment variables for configured cloud API providers without leaking keys."""
+    for provider in ("gemini", "groq", "openrouter", "deepseek", "openai", "custom"):
+        spec = CLOUD_PROVIDERS[provider]
+        for env_name in spec["env_keys"]:
+            if os.getenv(env_name, "").strip():
+                env_base = (os.getenv("LLM_BASE_URL", "") or os.getenv("OPENAI_BASE_URL", "")).strip()
+                env_model = (os.getenv("LLM_MODEL", "") or os.getenv("OPENAI_MODEL", "")).strip()
+                base_url = env_base if (provider == "custom" or env_base) else spec["base_url"]
+                model = env_model or spec["default_model"]
+                if not base_url:
+                    base_url = CLOUD_PROVIDERS["openai"]["base_url"]
+                return {
+                    "configured": True,
+                    "provider": provider,
+                    "model": model,
+                    "base_url": base_url.rstrip("/"),
+                }
+    return {"configured": False, "provider": "", "model": "", "base_url": ""}
 
 
 def _get_runs_root() -> Path:
@@ -108,21 +196,32 @@ def _is_repair_prompt(prompt: str) -> bool:
     )
 
 
-def probe_remote_vllm(remote_url: str = "", timeout: float = 1.2) -> Dict[str, Any]:
-    """Check whether a remote vLLM / Lab GPU OpenAI-compatible server is reachable."""
+def probe_remote_vllm(
+    remote_url: str = "", timeout: float = 1.2, api_key: str = ""
+) -> Dict[str, Any]:
+    """Check whether a remote vLLM / Lab GPU / HF Endpoint OpenAI-compatible server is reachable."""
     url = (remote_url or os.getenv("TKLLS_REMOTE_URL", "") or DEFAULT_REMOTE_URL).strip().rstrip("/")
     if not url:
         return {"ok": False, "url": "", "models": [], "error": "Chưa cấu hình URL server GPU."}
+    token = (
+        api_key
+        or os.getenv("TKLLS_REMOTE_API_KEY", "")
+        or os.getenv("HF_TOKEN", "")
+    ).strip()
+    headers = {"User-Agent": DEFAULT_USER_AGENT}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     opener = build_opener(ProxyHandler({}))
     models: List[str] = []
+    models_url = _normalize_openai_endpoint(url, "/v1/models")
     try:
-        with opener.open(Request(url + "/v1/models"), timeout=timeout) as resp:
+        with opener.open(Request(models_url, headers=headers), timeout=timeout) as resp:
             data = json.load(resp)
             models = [str(m.get("id")) for m in (data.get("data") or []) if m.get("id")]
             return {"ok": True, "url": url, "models": models}
     except Exception as exc_models:
         try:
-            with opener.open(Request(url + "/health"), timeout=timeout) as resp:
+            with opener.open(Request(url + "/health", headers=headers), timeout=timeout) as resp:
                 if resp.status == 200:
                     return {"ok": True, "url": url, "models": models}
         except Exception:
@@ -130,11 +229,18 @@ def probe_remote_vllm(remote_url: str = "", timeout: float = 1.2) -> Dict[str, A
         return {"ok": False, "url": url, "models": [], "error": str(exc_models)}
 
 
-def _make_remote_generator(remote_url: str) -> Callable[..., Tuple[str, Dict[str, Any]]]:
+def _make_remote_generator(
+    remote_url: str, api_key: str = ""
+) -> Callable[..., Tuple[str, Dict[str, Any]]]:
     url = (remote_url or DEFAULT_REMOTE_URL).strip().rstrip("/")
+    token = (
+        api_key
+        or os.getenv("TKLLS_REMOTE_API_KEY", "")
+        or os.getenv("HF_TOKEN", "")
+    ).strip()
     opener = build_opener(ProxyHandler({}))
 
-    probe = probe_remote_vllm(url, timeout=2.0)
+    probe = probe_remote_vllm(url, timeout=2.0, api_key=token)
     served = set(probe.get("models") or [])
     first_served = probe["models"][0] if probe.get("models") else ""
 
@@ -149,6 +255,7 @@ def _make_remote_generator(remote_url: str) -> Callable[..., Tuple[str, Dict[str
     )
     rtl_model = env_rtl or ("rtl" if ("rtl" in served or not first_served) else base_model)
     repair_model = env_repair or ("repair" if ("repair" in served or not first_served) else rtl_model)
+    chat_url = _normalize_openai_endpoint(url, "/v1/chat/completions")
 
     def generate_remote(
         prompt: str,
@@ -180,11 +287,14 @@ def _make_remote_generator(remote_url: str) -> Callable[..., Tuple[str, Dict[str
         if chosen_model == os.getenv("TKLLS_REMOTE_MODEL", "tklls-qwen"):
             payload["lora"] = [{"id": 0, "scale": 0.0 if json_output else adapter_scale}]
 
-        req = Request(
-            url + "/v1/chat/completions",
-            json.dumps(payload).encode("utf-8"),
-            {"Content-Type": "application/json"},
-        )
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": DEFAULT_USER_AGENT,
+        }
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+
+        req = Request(chat_url, json.dumps(payload).encode("utf-8"), headers)
         try:
             with opener.open(req, timeout=420) as reply:
                 data = json.load(reply)
@@ -378,12 +488,63 @@ def shutdown_local_llama() -> None:
     _LOCAL_POOL.shutdown()
 
 
-def _make_openai_generator(api_key: str = "", api_model: str = "") -> Callable[..., Tuple[str, Dict[str, Any]]]:
-    key = (api_key or os.getenv("OPENAI_API_KEY", "")).strip()
+def _resolve_cloud_config(
+    api_key: str = "",
+    api_model: str = "",
+    api_provider: str = "",
+    api_base_url: str = "",
+) -> Tuple[str, str, str, str]:
+    """Return (provider, base_url, model, key) for OpenAI-compatible Cloud APIs."""
+    env_status = get_cloud_api_status()
+    prov = (api_provider or "").strip().lower()
+    if not prov and api_base_url.strip():
+        prov = _infer_provider_from_url(api_base_url)
+    if not prov:
+        prov = env_status.get("provider") or "openai"
+    if prov not in CLOUD_PROVIDERS:
+        prov = "custom"
+
+    spec = CLOUD_PROVIDERS[prov]
+    env_base = (os.getenv("LLM_BASE_URL", "") or os.getenv("OPENAI_BASE_URL", "")).strip()
+    env_model = (os.getenv("LLM_MODEL", "") or os.getenv("OPENAI_MODEL", "")).strip()
+
+    eff_base = (api_base_url or "").strip() or spec["base_url"] or env_base or CLOUD_PROVIDERS["openai"]["base_url"]
+    eff_model = (api_model or "").strip() or (env_model if prov == env_status.get("provider") else "") or spec["default_model"]
+
+    eff_key = (api_key or "").strip()
+    if not eff_key:
+        for env_name in spec["env_keys"]:
+            val = os.getenv(env_name, "").strip()
+            if val:
+                eff_key = val
+                break
+    if not eff_key:
+        for env_name in ("LLM_API_KEY", "OPENAI_API_KEY"):
+            val = os.getenv(env_name, "").strip()
+            if val:
+                eff_key = val
+                break
+    return prov, eff_base.rstrip("/"), eff_model, eff_key
+
+
+def _make_openai_generator(
+    api_key: str = "",
+    api_model: str = "",
+    api_provider: str = "",
+    api_base_url: str = "",
+) -> Callable[..., Tuple[str, Dict[str, Any]]]:
+    prov, api_base, eff_model, key = _resolve_cloud_config(
+        api_key=api_key,
+        api_model=api_model,
+        api_provider=api_provider,
+        api_base_url=api_base_url,
+    )
     if not key:
-        raise RuntimeError("Thiếu OpenAI API Key. Nhập API Key hoặc đặt biến môi trường OPENAI_API_KEY.")
-    eff_model = (api_model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")).strip() or "gpt-4o-mini"
-    api_base = (os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/"))
+        raise RuntimeError(
+            "Thiếu Cloud API Key. Hãy nhập API Key trên giao diện hoặc đặt biến môi trường "
+            "GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY / DEEPSEEK_API_KEY / OPENAI_API_KEY."
+        )
+    chat_url = _normalize_openai_endpoint(api_base, "/v1/chat/completions")
 
     def generate_api(
         prompt: str,
@@ -403,25 +564,37 @@ def _make_openai_generator(api_key: str = "", api_model: str = "") -> Callable[.
         }
         if json_output:
             payload["response_format"] = {"type": "json_object"}
+        headers = {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": DEFAULT_USER_AGENT,
+        }
+        if "openrouter.ai" in api_base.lower():
+            headers["HTTP-Referer"] = "https://huggingface.co/spaces"
+            headers["X-Title"] = "Spec2RTL Web"
+
         opener = build_opener(ProxyHandler({}))
-        req = Request(
-            api_base + "/chat/completions",
-            json.dumps(payload).encode("utf-8"),
-            {
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-            },
-        )
+        req = Request(chat_url, json.dumps(payload).encode("utf-8"), headers)
         try:
             with opener.open(req, timeout=180) as reply:
                 data = json.load(reply)
         except HTTPError as err:
             detail = err.read(800).decode("utf-8", errors="replace")
-            raise ValueError(f"OpenAI HTTP {err.code}: {detail}") from err
+            if json_output and err.code == 400 and "response_format" in payload:
+                payload.pop("response_format", None)
+                retry_req = Request(chat_url, json.dumps(payload).encode("utf-8"), headers)
+                try:
+                    with opener.open(retry_req, timeout=180) as reply:
+                        data = json.load(reply)
+                except HTTPError as err2:
+                    detail2 = err2.read(800).decode("utf-8", errors="replace")
+                    raise ValueError(f"Cloud API ({prov}) HTTP {err2.code}: {detail2}") from err2
+            else:
+                raise ValueError(f"Cloud API ({prov}) HTTP {err.code}: {detail}") from err
 
         choice = data["choices"][0]
         if choice.get("finish_reason") == "length":
-            raise OutputLimitError("OpenAI đã đạt giới hạn token.")
+            raise OutputLimitError(f"Cloud API ({prov}) đã đạt giới hạn token.")
         return choice["message"]["content"], data.get("usage", {})
 
     return generate_api
@@ -432,34 +605,50 @@ def resolve_backend(
     remote_url: str = "",
     api_key: str = "",
     api_model: str = "",
+    api_provider: str = "",
+    api_base_url: str = "",
+    remote_api_key: str = "",
 ) -> Tuple[str, Callable[..., Tuple[str, Dict[str, Any]]]]:
     """Select an active LLM backend for Spec2RTL generation."""
     mode = (backend_mode or "auto").strip().lower()
-    eff_url = (remote_url or os.getenv("TKLLS_REMOTE_URL", "") or DEFAULT_REMOTE_URL).strip().rstrip("/")
+    explicit_remote = (remote_url or os.getenv("TKLLS_REMOTE_URL", "")).strip().rstrip("/")
+    eff_url = explicit_remote or DEFAULT_REMOTE_URL
 
     if mode == "remote_vllm":
-        return f"remote_vllm ({eff_url})", _make_remote_generator(eff_url)
+        return f"remote_vllm ({eff_url})", _make_remote_generator(eff_url, api_key=remote_api_key)
     if mode == "local_gguf":
         info = _LOCAL_POOL.check_available()
         return f"local_gguf ({info.get('model') or 'GGUF'})", _LOCAL_POOL.get_generator()
-    if mode == "openai_api":
-        eff_model = (api_model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")).strip()
-        return f"openai_api ({eff_model})", _make_openai_generator(api_key, eff_model)
+    if mode in ("cloud_api", "openai_api"):
+        prov, _, eff_model, _ = _resolve_cloud_config(
+            api_key=api_key, api_model=api_model, api_provider=api_provider, api_base_url=api_base_url
+        )
+        return f"cloud_api ({prov}:{eff_model})", _make_openai_generator(
+            api_key=api_key, api_model=api_model, api_provider=api_provider, api_base_url=api_base_url
+        )
 
-    # Auto mode priority: Remote GPU Lab vLLM -> Offline Local GGUF -> OpenAI API
-    if eff_url and probe_remote_vllm(eff_url).get("ok"):
-        return f"remote_vllm ({eff_url})", _make_remote_generator(eff_url)
+    # Auto mode priority: explicit TKLLS_REMOTE_URL -> default 127.0.0.1:18080 -> Local GGUF -> Cloud API
+    if explicit_remote and probe_remote_vllm(explicit_remote, api_key=remote_api_key).get("ok"):
+        return f"remote_vllm ({explicit_remote})", _make_remote_generator(explicit_remote, api_key=remote_api_key)
+    if (not explicit_remote) and probe_remote_vllm(DEFAULT_REMOTE_URL, timeout=0.6, api_key=remote_api_key).get("ok"):
+        return f"remote_vllm ({DEFAULT_REMOTE_URL})", _make_remote_generator(DEFAULT_REMOTE_URL, api_key=remote_api_key)
     local_info = _LOCAL_POOL.check_available()
     if local_info.get("ok"):
         return f"local_gguf ({local_info.get('model')})", _LOCAL_POOL.get_generator()
-    if (api_key or os.getenv("OPENAI_API_KEY", "")).strip():
-        eff_model = (api_model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")).strip()
-        return f"openai_api ({eff_model})", _make_openai_generator(api_key, eff_model)
+    cloud_status = get_cloud_api_status()
+    if (api_key or "").strip() or cloud_status.get("configured"):
+        prov, _, eff_model, _ = _resolve_cloud_config(
+            api_key=api_key, api_model=api_model, api_provider=api_provider, api_base_url=api_base_url
+        )
+        return f"cloud_api ({prov}:{eff_model})", _make_openai_generator(
+            api_key=api_key, api_model=api_model, api_provider=api_provider, api_base_url=api_base_url
+        )
 
     raise RuntimeError(
-        "Không tìm thấy AI Backend khả dụng: GPU Lab vLLM chưa bật tại "
+        "Không tìm thấy AI Backend khả dụng: GPU server chưa bật tại "
         + eff_url
-        + ", chưa có model GGUF + llama-server cục bộ, và chưa cấu hình OPENAI_API_KEY."
+        + ", chưa có model GGUF cục bộ, và chưa nhập Cloud API Key "
+        "(GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY / DEEPSEEK_API_KEY / OPENAI_API_KEY)."
     )
 
 
@@ -493,6 +682,9 @@ def _sync_analyze_spec(
     custom_tb: str = "",
     tb_top: str = "",
     generator_override: Optional[Callable[..., Tuple[str, Dict[str, Any]]]] = None,
+    api_provider: str = "",
+    api_base_url: str = "",
+    remote_api_key: str = "",
 ) -> Dict[str, Any]:
     update_job(
         job_id,
@@ -563,7 +755,15 @@ def _sync_analyze_spec(
         backend_resolved = "custom_generator"
         generate_fn = generator_override
     else:
-        backend_resolved, generate_fn = resolve_backend(backend_mode, remote_url, api_key, api_model)
+        backend_resolved, generate_fn = resolve_backend(
+            backend_mode,
+            remote_url,
+            api_key,
+            api_model,
+            api_provider=api_provider,
+            api_base_url=api_base_url,
+            remote_api_key=remote_api_key,
+        )
 
     update_job(
         job_id,
@@ -693,6 +893,9 @@ def _sync_generate_verilog(
     api_key: str = "",
     api_model: str = "",
     generator_override: Optional[Callable[..., Tuple[str, Dict[str, Any]]]] = None,
+    api_provider: str = "",
+    api_base_url: str = "",
+    remote_api_key: str = "",
 ) -> Dict[str, Any]:
     update_job(
         job_id,
@@ -750,7 +953,15 @@ def _sync_generate_verilog(
     if generator_override is not None:
         generate_fn = generator_override
     else:
-        _, generate_fn = resolve_backend(backend_mode, remote_url, api_key, api_model)
+        _, generate_fn = resolve_backend(
+            backend_mode,
+            remote_url,
+            api_key,
+            api_model,
+            api_provider=api_provider,
+            api_base_url=api_base_url,
+            remote_api_key=remote_api_key,
+        )
 
     attempt_dir = run_p / "attempt-1"
     attempt_dir.mkdir(parents=True, exist_ok=True)
@@ -882,6 +1093,9 @@ def _sync_reflection_repair(
     api_key: str = "",
     api_model: str = "",
     generator_override: Optional[Callable[..., Tuple[str, Dict[str, Any]]]] = None,
+    api_provider: str = "",
+    api_base_url: str = "",
+    remote_api_key: str = "",
 ) -> Dict[str, Any]:
     new_retry = int(retry_count) + 1
     update_job(
@@ -933,7 +1147,15 @@ def _sync_reflection_repair(
     if generator_override is not None:
         generate_fn = generator_override
     else:
-        _, generate_fn = resolve_backend(backend_mode, remote_url, api_key, api_model)
+        _, generate_fn = resolve_backend(
+            backend_mode,
+            remote_url,
+            api_key,
+            api_model,
+            api_provider=api_provider,
+            api_base_url=api_base_url,
+            remote_api_key=remote_api_key,
+        )
 
     try:
         reply, _usage = generate_fn(
@@ -1097,6 +1319,9 @@ def run_embedded_workflow(
     custom_tb: str = "",
     tb_top: str = "",
     generator_override: Optional[Callable[..., Tuple[str, Dict[str, Any]]]] = None,
+    api_provider: str = "",
+    api_base_url: str = "",
+    remote_api_key: str = "",
 ) -> Dict[str, Any]:
     """Execute the exact 5-step spec2rtl_process BPMN flow locally without requiring Docker Zeebe."""
     try:
@@ -1110,6 +1335,9 @@ def run_embedded_workflow(
             custom_tb=custom_tb,
             tb_top=tb_top,
             generator_override=generator_override,
+            api_provider=api_provider,
+            api_base_url=api_base_url,
+            remote_api_key=remote_api_key,
         )
         if res1.get("rejected"):
             return res1
@@ -1128,6 +1356,9 @@ def run_embedded_workflow(
             api_key=api_key,
             api_model=api_model,
             generator_override=generator_override,
+            api_provider=api_provider,
+            api_base_url=api_base_url,
+            remote_api_key=remote_api_key,
         )
         rtl_path = res2["rtl_path"]
         module_name = res2["module_name"]
@@ -1159,6 +1390,9 @@ def run_embedded_workflow(
                 api_key=api_key,
                 api_model=api_model,
                 generator_override=generator_override,
+                api_provider=api_provider,
+                api_base_url=api_base_url,
+                remote_api_key=remote_api_key,
             )
             retry_count = int(res4.get("retry_count", retry_count + 1))
             rtl_path = res4.get("rtl_path", rtl_path)
@@ -1221,6 +1455,10 @@ def build_worker(grpc_address: str = "localhost:26500"):
             cfg.get("api_model", ""),
             cfg.get("custom_tb", ""),
             cfg.get("tb_top", ""),
+            None,
+            cfg.get("api_provider", ""),
+            cfg.get("api_base_url", ""),
+            cfg.get("remote_api_key", ""),
         )
         if res.get("rejected"):
             pop_transient_job_config(job_id)
@@ -1241,6 +1479,10 @@ def build_worker(grpc_address: str = "localhost:26500"):
             cfg.get("remote_url") or job.get("remote_url", ""),
             cfg.get("api_key", ""),
             cfg.get("api_model", ""),
+            None,
+            cfg.get("api_provider", ""),
+            cfg.get("api_base_url", ""),
+            cfg.get("remote_api_key", ""),
         )
 
     @worker.task(task_type="eda-verifier")
@@ -1276,6 +1518,10 @@ def build_worker(grpc_address: str = "localhost:26500"):
             cfg.get("remote_url") or job.get("remote_url", ""),
             cfg.get("api_key", ""),
             cfg.get("api_model", ""),
+            None,
+            cfg.get("api_provider", ""),
+            cfg.get("api_base_url", ""),
+            cfg.get("remote_api_key", ""),
         )
 
     @worker.task(task_type="diagram-generator")

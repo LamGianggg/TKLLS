@@ -73,7 +73,7 @@ def create_job(job_id: str, prompt: str, use_distilled: bool = True, **extra: An
         "updated_at": now,
     }
     for key, val in extra.items():
-        if key != "api_key":
+        if key not in ("api_key", "remote_api_key"):
             data[key] = val
     save_job(job_id, data)
     return data
@@ -108,7 +108,7 @@ def update_job(job_id: str, **updates: Any) -> Dict[str, Any]:
         if step_name and step_name not in data.get("steps_history", []):
             data.setdefault("steps_history", []).append(step_name)
         for k, v in updates.items():
-            if k != "api_key":
+            if k not in ("api_key", "remote_api_key"):
                 data[k] = v
         data["updated_at"] = time.time()
         with open(path, "w", encoding="utf-8") as f:

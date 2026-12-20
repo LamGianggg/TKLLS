@@ -282,5 +282,203 @@ class TestFastApiEndpoints(unittest.TestCase):
                         self.assertIn("quartus/mod_a/mod_a.qpf", names)
 
 
+class TestSaasAndCloudProviders(unittest.TestCase):
+    def test_cloud_provider_auto_detection_and_headers(self):
+        from urllib.error import HTTPError
+
+        # Auto-detection prefers GEMINI_API_KEY and never leaks key value
+        with patch.dict(
+            os.environ,
+            {
+                "GEMINI_API_KEY": "AIza-fake-gemini-key",
+                "GROQ_API_KEY": "",
+                "OPENROUTER_API_KEY": "",
+                "DEEPSEEK_API_KEY": "",
+                "OPENAI_API_KEY": "",
+                "LLM_API_KEY": "",
+                "LLM_BASE_URL": "",
+                "OPENAI_BASE_URL": "",
+                "LLM_MODEL": "",
+                "OPENAI_MODEL": "",
+            },
+            clear=False,
+        ):
+            st = worker.get_cloud_api_status()
+            self.assertTrue(st["configured"])
+            self.assertEqual(st["provider"], "gemini")
+            self.assertEqual(st["model"], "gemini-2.5-flash")
+            self.assertNotIn("AIza-fake-gemini-key", json.dumps(st))
+
+        # Verify Groq headers + HTTP 400 response_format fallback
+        captured = []
+
+        class _FakeResp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps(
+                    {
+                        "choices": [{"message": {"content": '{"top":"ok"}'}, "finish_reason": "stop"}],
+                        "usage": {"total_tokens": 12},
+                    }
+                ).encode("utf-8")
+
+        class _FakeOpener:
+            def open(self, req, timeout=180):
+                body = json.loads(req.data.decode("utf-8"))
+                captured.append((req.full_url, dict(req.headers), body))
+                if len(captured) == 1:
+                    raise HTTPError(
+                        req.full_url,
+                        400,
+                        "Bad Request",
+                        {},
+                        io.BytesIO(b"response_format not supported"),
+                    )
+                return _FakeResp()
+
+        with patch.object(worker, "build_opener", return_value=_FakeOpener()):
+            gen = worker._make_openai_generator(api_key="gsk-test-123", api_provider="groq")
+            out, usage = gen("hello", "sys", json_output=True)
+            self.assertEqual(out, '{"top":"ok"}')
+            self.assertEqual(usage.get("total_tokens"), 12)
+            self.assertEqual(len(captured), 2)
+            url0, hdr0, body0 = captured[0]
+            _, _, body1 = captured[1]
+            self.assertEqual(url0, "https://api.groq.com/openai/v1/chat/completions")
+            hdr_lower = {k.lower(): v for k, v in hdr0.items()}
+            self.assertEqual(hdr_lower.get("authorization"), "Bearer gsk-test-123")
+            self.assertEqual(hdr_lower.get("user-agent"), "Spec2RTL-Web/1.0")
+            self.assertIn("response_format", body0)
+            self.assertNotIn("response_format", body1)
+
+    def test_remote_vllm_url_normalization_and_bearer_token(self):
+        self.assertEqual(
+            worker._normalize_openai_endpoint("https://api.groq.com/openai/v1", "/v1/chat/completions"),
+            "https://api.groq.com/openai/v1/chat/completions",
+        )
+        self.assertEqual(
+            worker._normalize_openai_endpoint(
+                "https://generativelanguage.googleapis.com/v1beta/openai",
+                "/v1/chat/completions",
+            ),
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        )
+        self.assertEqual(
+            worker._normalize_openai_endpoint("http://127.0.0.1:18080", "/v1/chat/completions"),
+            "http://127.0.0.1:18080/v1/chat/completions",
+        )
+        self.assertEqual(
+            worker._normalize_openai_endpoint("http://127.0.0.1:18080/v1", "/v1/models"),
+            "http://127.0.0.1:18080/v1/models",
+        )
+
+        seen_reqs = []
+
+        class _FakeRemoteResp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps(
+                    {
+                        "data": [{"id": "custom-14b"}],
+                        "choices": [{"message": {"content": "module x; endmodule"}, "finish_reason": "stop"}],
+                        "usage": {},
+                    }
+                ).encode("utf-8")
+
+        class _FakeRemoteOpener:
+            def open(self, req, timeout=180):
+                seen_reqs.append((req.full_url, {k.lower(): v for k, v in req.headers.items()}))
+                return _FakeRemoteResp()
+
+        with patch.dict(os.environ, {"TKLLS_REMOTE_API_KEY": "hf_secret_token_999"}, clear=False):
+            with patch.object(worker, "build_opener", return_value=_FakeRemoteOpener()):
+                gen = worker._make_remote_generator("https://demo.endpoints.huggingface.cloud/v1")
+                txt, _ = gen("make module", "sys", json_output=False)
+                self.assertIn("module x", txt)
+                self.assertEqual(seen_reqs[0][0], "https://demo.endpoints.huggingface.cloud/v1/models")
+                self.assertEqual(seen_reqs[0][1].get("authorization"), "Bearer hf_secret_token_999")
+                self.assertEqual(
+                    seen_reqs[1][0],
+                    "https://demo.endpoints.huggingface.cloud/v1/chat/completions",
+                )
+                self.assertEqual(seen_reqs[1][1].get("authorization"), "Bearer hf_secret_token_999")
+                self.assertEqual(seen_reqs[1][1].get("user-agent"), "Spec2RTL-Web/1.0")
+
+    def test_saas_guards_and_secret_scrubbing(self):
+        try:
+            from fastapi.testclient import TestClient
+            import app as web_app
+        except ImportError as exc:
+            self.skipTest(f"FastAPI/TestClient unavailable: {exc}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            jobs_dir = str(Path(tmp) / "jobs")
+            runs_dir = str(Path(tmp) / "runs")
+            with patch.dict(
+                os.environ,
+                {
+                    "CAMUNDA_JOBS_DIR": jobs_dir,
+                    "CAMUNDA_RUNS_DIR": runs_dir,
+                    "CAMUNDA_ENGINE_MODE": "embedded",
+                    "GEMINI_API_KEY": "AIza-do-not-leak-me",
+                    "GROQ_API_KEY": "",
+                },
+                clear=False,
+            ):
+                job_store.create_job(
+                    "sec1",
+                    "counter",
+                    api_key="sk-secret-1",
+                    remote_api_key="hf-secret-2",
+                )
+                job_store.update_job("sec1", api_key="sk-secret-3", remote_api_key="hf-secret-4")
+                raw = (Path(jobs_dir) / "sec1.json").read_text(encoding="utf-8")
+                for secret in ("sk-secret-1", "hf-secret-2", "sk-secret-3", "hf-secret-4"):
+                    self.assertNotIn(secret, raw)
+
+                with TestClient(web_app.app) as client:
+                    r_h = client.get("/api/health")
+                    self.assertEqual(r_h.status_code, 200)
+                    body_txt = r_h.text
+                    self.assertNotIn("AIza-do-not-leak-me", body_txt)
+                    h = r_h.json()
+                    self.assertTrue(h["cloud_api"]["configured"])
+                    self.assertEqual(h["cloud_api"]["provider"], "gemini")
+
+                    r_big = client.post(
+                        "/api/generate",
+                        json={"prompt": "a" * 15001, "engine_mode": "embedded"},
+                    )
+                    self.assertEqual(r_big.status_code, 400)
+
+    def test_hf_space_dockerfile_and_dockerignore(self):
+        df = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        for token in ("iverilog", "yosys", "netlistsvg", "7860", "1000", "CAMUNDA_ENGINE_MODE=embedded"):
+            self.assertIn(token, df)
+        self.assertNotIn("\r", df)
+
+        di = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+        for token in ("*.gguf", "BACKUP_*.tar.gz", "model_runs", "camunda_web/jobs"):
+            self.assertIn(token, di)
+
+        reqs = (ROOT / "camunda_web" / "requirements_saas.txt").read_text(encoding="utf-8")
+        self.assertIn("fastapi", reqs)
+        self.assertNotIn("pyzeebe", reqs)
+
+
 if __name__ == "__main__":
     unittest.main()
