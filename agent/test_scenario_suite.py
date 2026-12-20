@@ -140,6 +140,77 @@ class ScenarioRegressionTests(unittest.TestCase):
         validate_contract(plan_25k)
         self.assertTrue(any(c["out"]["dispense"] == 1 for c in plan_25k["cases"]))
 
+    def test_vending_preset_price_15k_fsm_oracle_and_simulation(self):
+        prompts = [
+            "Thiết kế máy bán nước tự động (module vending_machine) dùng FSM 3 trạng thái case(state): S0 (0k), S5 (5k), S10 (10k); giá 15k (coin: 2'b00=0, 2'b01=5k, 2'b10=10k). Đầu vào: clk, rst (reset đồng bộ rst=1 đưa state về S0 và dispense=0, change=0), [1:0] coin. Đầu ra: dispense, change. Khi đang ở S5 và coin=10k hoặc ở S10 và coin=5k thì xuất dispense=1, change=0 trong 1 chu kỳ và về S0; khi ở S10 và coin=10k (tổng 20k) thì xuất dispense=1, change=1 trong 1 chu kỳ và về S0.",
+            "Thiết kế máy bán nước tự động (module vending_machine) giá 15k (00=0, 01=5k, 10=10k). Đầu vào: clk, rst (reset đồng bộ = 1 đưa state và đầu ra về 0), [1:0] coin. Đầu ra: dispense, change. Khi tổng đủ 15k thì dispense=1 trong 1 chu kỳ; nếu dư 20k thì dispense=1 và change=1 rồi reset về 0.",
+        ]
+        fsm_rtl = """module vending_machine(
+    input wire clk,
+    input wire rst,
+    input wire [1:0] coin,
+    output reg dispense,
+    output reg change
+);
+    localparam [1:0] S0 = 2'd0, S5 = 2'd1, S10 = 2'd2;
+    reg [1:0] state;
+    always @(posedge clk) begin
+        if (rst) begin
+            state <= S0;
+            dispense <= 1'b0;
+            change <= 1'b0;
+        end else begin
+            dispense <= 1'b0;
+            change <= 1'b0;
+            case (state)
+                S0: case (coin)
+                    2'b01: state <= S5;
+                    2'b10: state <= S10;
+                    default: state <= S0;
+                endcase
+                S5: case (coin)
+                    2'b01: state <= S10;
+                    2'b10: begin state <= S0; dispense <= 1'b1; change <= 1'b0; end
+                    default: state <= S5;
+                endcase
+                S10: case (coin)
+                    2'b01: begin state <= S0; dispense <= 1'b1; change <= 1'b0; end
+                    2'b10: begin state <= S0; dispense <= 1'b1; change <= 1'b1; end
+                    default: state <= S10;
+                endcase
+                default: state <= S0;
+            endcase
+        end
+    end
+endmodule
+"""
+        for prompt in prompts:
+            plan = {
+                "top": "vending_machine",
+                "behavior": "Vending machine FSM",
+                "inputs": {"clk": 1, "rst": 1, "coin": 2},
+                "outputs": {"dispense": 1, "change": 1},
+                "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+                "synchronous_reset": "rst",
+                "cases": [],
+            }
+            self.assertTrue(reconcile_sequential_oracle(plan, prompt))
+            validate_contract(plan)
+            # After rst=1 (case 0), inserting a single 5k coin (case 1) must NOT dispense
+            self.assertEqual(plan["cases"][1]["out"]["dispense"], 0)
+            self.assertEqual(plan["cases"][1]["out"]["change"], 0)
+            self.assertIn("case (state)", plan["behavior"])
+            self.assertIn("S0, S5, S10", plan["behavior"])
+            self.assertTrue(any(cs["out"]["dispense"] == 1 and cs["out"]["change"] == 0 for cs in plan["cases"]))
+            self.assertTrue(any(cs["out"]["dispense"] == 1 and cs["out"]["change"] == 1 for cs in plan["cases"]))
+            if find_iverilog() or find_modelsim():
+                with tempfile.TemporaryDirectory() as d:
+                    wd = Path(d)
+                    (wd / "tb.v").write_text(render_testbench(plan), encoding="ascii")
+                    (wd / "dut.v").write_text(fsm_rtl, encoding="ascii")
+                    status, log = flow.simulate(wd, "dut.v", "tb.v", "tb_vending_machine")
+                    self.assertEqual(status, "passed", log)
+
     def test_planner_passes_increasing_temperature_on_repeated_question(self):
         seen_temps = []
 
@@ -594,6 +665,32 @@ class ScenarioRegressionTests(unittest.TestCase):
         self.assertEqual([c["out"]["do"] for c in tl_ryg["cases"]], [1, 1, 1, 0, 0, 0, 0, 1])
         self.assertEqual([c["out"]["vang"] for c in tl_ryg["cases"]], [0, 0, 0, 1, 0, 0, 0, 0])
         self.assertEqual([c["out"]["xanh"] for c in tl_ryg["cases"]], [0, 0, 0, 0, 1, 1, 1, 0])
+
+    def test_traffic_preset_number_before_color_and_reset_red(self):
+        tl_prompt = (
+            "Thiết kế bộ điều khiển đèn giao thông 1 chiều (module traffic_light) dùng FSM case(state), "
+            "có clk 50 MHz, reset đồng bộ rst=1 về trạng thái ĐỎ (red=1, yellow=0, green=0). "
+            "Đầu ra 1-bit: red, yellow, green. "
+            "Chu trình lặp theo chu kỳ clock: 3 chu kỳ XANH -> 1 chu kỳ VÀNG -> 2 chu kỳ ĐỎ."
+        )
+        tl_plan = {
+            "top": "traffic_light",
+            "behavior": "Traffic light FSM",
+            "inputs": {"clk": 1, "rst": 1},
+            "outputs": {"red": 1, "yellow": 1, "green": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [],
+        }
+        self.assertTrue(reconcile_sequential_oracle(tl_plan, tl_prompt))
+        validate_contract(tl_plan)
+        self.assertEqual(len(tl_plan["cases"]), 7)
+        self.assertEqual(tl_plan["cases"][0]["out"], {"red": 1, "yellow": 0, "green": 0})
+        seq = [
+            "R" if cs["out"]["red"] else ("G" if cs["out"]["green"] else "Y")
+            for cs in tl_plan["cases"]
+        ]
+        self.assertEqual(seq, ["R", "R", "G", "G", "G", "Y", "R"])
 
     def test_verilog_case_lut_oracle_reconciles_7seg_bcd_anode(self):
         plan_7seg = {

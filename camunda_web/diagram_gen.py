@@ -243,7 +243,11 @@ def _split_top_level_case_branches(body: str) -> List[Tuple[str, str]]:
 
     branches: List[Tuple[str, str]] = []
     for idx, (lbl, _ls, content_start) in enumerate(labels):
-        content_end = labels[idx + 1][1] if idx + 1 < len(labels) else len(body)
+        if idx + 1 < len(labels):
+            next_start = labels[idx + 1][1]
+            content_end = next_start + 1 if body[next_start : next_start + 1] == ";" else next_start
+        else:
+            content_end = len(body)
         branches.append((lbl, body[content_start:content_end]))
     return branches
 
@@ -312,6 +316,9 @@ def generate_mermaid_fsm(verilog_code: str) -> str:
             target_vars.add(var_name)
         target_pattern = "|".join(sorted((re.escape(v) for v in target_vars), key=len, reverse=True))
         assign_re = re.compile(rf"\b(?:{target_pattern})\s*(?:<=|=)\s*([A-Za-z0-9_']+)\s*;")
+        ternary_re = re.compile(
+            rf"\b(?:{target_pattern})\s*(?:<=|=)\s*[^;]*?\?\s*([A-Za-z0-9_']+)\s*:\s*([A-Za-z0-9_']+)\s*;"
+        )
 
         for raw_src, branch in branches:
             if raw_src == "default":
@@ -319,8 +326,14 @@ def generate_mermaid_fsm(verilog_code: str) -> str:
             src_state = _resolve_state_tok(raw_src)
             if not looks_like_state_case and src_state not in state_names:
                 continue
+            dst_tokens: List[str] = []
             for nxt_m in assign_re.finditer(branch):
-                dst_state = _resolve_state_tok(nxt_m.group(1))
+                dst_tokens.append(nxt_m.group(1))
+            for tern_m in ternary_re.finditer(branch):
+                dst_tokens.append(tern_m.group(1))
+                dst_tokens.append(tern_m.group(2))
+            for raw_dst in dst_tokens:
+                dst_state = _resolve_state_tok(raw_dst)
                 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", src_state):
                     continue
                 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", dst_state):

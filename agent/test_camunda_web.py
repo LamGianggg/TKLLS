@@ -604,6 +604,28 @@ endmodule
         self.assertNotIn("2'b01", mmd)
         self.assertNotIn("2'b10", mmd)
 
+    def test_mermaid_fsm_golden_vending_and_ternary_lock(self):
+        import json
+        from pathlib import Path
+        import diagram_gen
+
+        hdb = json.loads(
+            (Path(__file__).resolve().parent.parent / "knowledge_base" / "hardware_db.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        vending_entry = next(x for x in hdb if x.get("id") == "vdb_core_vending_15k")
+        mmd_vend = diagram_gen.generate_mermaid_fsm(vending_entry["golden_rtl"])
+        self.assertIn("stateDiagram-v2", mmd_vend)
+        for edge in ("S0 --> S5", "S0 --> S10", "S5 --> S10", "S5 --> S0", "S10 --> S0"):
+            self.assertIn(edge, mmd_vend)
+
+        lock_entry = next(x for x in hdb if x.get("id") == "vdb_core_digital_lock_4digit")
+        mmd_lock = diagram_gen.generate_mermaid_fsm(lock_entry["golden_rtl"])
+        self.assertIn("stateDiagram-v2", mmd_lock)
+        for edge in ("S0 --> S1", "S1 --> S2", "S2 --> S3", "S3 --> S_UNLOCK", "S3 --> S0"):
+            self.assertIn(edge, mmd_lock)
+
 
 if __name__ == "__main__":
     unittest.main()

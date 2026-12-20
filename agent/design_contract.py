@@ -510,12 +510,14 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
         chg_p = chg_ports[0] if chg_ports else None
 
         # Extract coin denominations (default 5, 10) and price (default v1 + v2)
-        m_v1 = re.search(r"01\s*[:=-]\s*(?:bo\s*|nhan\s*)?(\d+)", norm_text)
-        m_v2 = re.search(r"10\s*[:=-]\s*(?:bo\s*|nhan\s*)?(\d+)", norm_text)
+        m_v1 = re.search(r"(?:^|[^0-9'])01\s*[:=-]\s*(?:bo\s*|nhan\s*)?(\d+)", norm_text)
+        m_v2 = re.search(r"(?:^|[^0-9'])10\s*[:=-]\s*(?:bo\s*|nhan\s*)?(\d+)", norm_text)
         m_price = (
-            re.search(r"gia\b[^.;,\n]{0,30}?(?:la|=|:)\s*(\d+)", norm_text)
+            re.search(r"\b(?:gia|price)\s*(?:la|=|:)\s*(\d+)", norm_text)
+            or re.search(r"\b(?:gia|price)\s+(\d+)\s*(?:k|nghin|ngan|dong|xu|vnd)\b", norm_text)
+            or re.search(r"\bgia\b[^.;,\n()]{0,30}?(?:la|=|:)\s*(\d+)", norm_text)
             or re.search(r"dat\s+(\d+)\s*k?\s+thi\s+(?:bat\s+)?dispense", norm_text)
-            or re.search(r"gia\s+(\d+)\s*(?:k|dong|xu)\b", norm_text)
+            or re.search(r"\b(?:gia|price)\s+(\d+)\b(?!\s*(?:lon|chai|mon|san|cai|chiec))", norm_text)
         )
         v1 = max(1, int(m_v1.group(1)) if m_v1 else 5)
         v2 = max(1, int(m_v2.group(1)) if m_v2 else 10)
@@ -584,15 +586,42 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
 
         c["cases"] = rebuilt
         chg_rule = f", {chg_p}=1 nếu tổng mới > {price} (ngược lại {chg_p}=0)" if chg_p else ""
-        c["behavior"] = (
-            f"Mạch tuần tự đồng bộ tại cạnh lên {clk_name} (dùng trực tiếp thanh ghi tích lũy acc, KHÔNG tách state IDLE/ACCEPTING/DISPENSING gây trễ 1 chu kỳ): "
-            f"nếu {rst_name}=1 thì acc=0, {disp_p}=0"
-            + (f", {chg_p}=0" if chg_p else "")
-            + f". Khi {rst_name}=0, tính ngay tổng mới = acc + mệnh giá {coin_p} (00->0, 01->{v1}, 10->{v2}, 11->0): "
-            f"ngay tại cạnh lên {clk_name} đó, nếu tổng mới >= {price} thì gán {disp_p}<=1{chg_rule} và đưa acc<=0; "
-            f"nếu tổng mới < {price} thì lưu acc<=tổng mới và gán {disp_p}<=0"
-            + (f", {chg_p}<=0." if chg_p else ".")
-        )
+        # Compute reachable partial-sum states (< price) using BFS from 0 adding v1 and v2
+        reachable = {0}
+        queue = [0]
+        while queue and len(reachable) <= 8:
+            cur_amt = queue.pop(0)
+            for dv in (v1, v2):
+                nxt_amt = cur_amt + dv
+                if nxt_amt < price and nxt_amt not in reachable:
+                    reachable.add(nxt_amt)
+                    queue.append(nxt_amt)
+                    if len(reachable) > 8:
+                        break
+        states_sorted = sorted(reachable)
+        if len(states_sorted) <= 6:
+            state_list = ", ".join(f"S{s}" for s in states_sorted)
+            chg_rst = f", {chg_p}<=0" if chg_p else ""
+            chg_disp_note = f" và {chg_p}<=1 nếu tổng mới > {price} (ngược lại {chg_p}<=0)" if chg_p else ""
+            c["behavior"] = (
+                f"FSM máy bán hàng đồng bộ tại cạnh lên {clk_name} dùng localparam + reg state + case (state) với {len(states_sorted)} trạng thái ({state_list}): "
+                f"KHÔNG tách thêm trạng thái DISPENSING gây trễ 1 chu kỳ. "
+                f"Nếu {rst_name}=1 thì state<=S0, {disp_p}<=0{chg_rst}. "
+                f"Khi {rst_name}=0, trong mỗi nhánh case (state) xét {coin_p} (00->0, 01->{v1}, 10->{v2}, 11->0): "
+                f"mặc định gán {disp_p}<=0{chg_rst}; nếu tổng mới = state + mệnh giá >= {price} thì ngay tại cạnh lên {clk_name} đó "
+                f"chuyển state<=S0, gán {disp_p}<=1{chg_disp_note}; "
+                f"nếu tổng mới < {price} thì chuyển sang trạng thái tương ứng tổng mới và giữ {disp_p}<=0{chg_rst}."
+            )
+        else:
+            c["behavior"] = (
+                f"Mạch tuần tự đồng bộ tại cạnh lên {clk_name} (dùng trực tiếp thanh ghi tích lũy acc, KHÔNG tách state IDLE/ACCEPTING/DISPENSING gây trễ 1 chu kỳ): "
+                f"nếu {rst_name}=1 thì acc=0, {disp_p}=0"
+                + (f", {chg_p}=0" if chg_p else "")
+                + f". Khi {rst_name}=0, tính ngay tổng mới = acc + mệnh giá {coin_p} (00->0, 01->{v1}, 10->{v2}, 11->0): "
+                f"ngay tại cạnh lên {clk_name} đó, nếu tổng mới >= {price} thì gán {disp_p}<=1{chg_rule} và đưa acc<=0; "
+                f"nếu tổng mới < {price} thì lưu acc<=tổng mới và gán {disp_p}<=0"
+                + (f", {chg_p}<=0." if chg_p else ".")
+            )
         return True
 
     # 2. Sequence Detector Moore FSM pattern (1-output or 2-output with state_out, overlapping or non-overlapping)
@@ -893,9 +922,18 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
         if len(g_cands) == 1 and len(y_cands) == 1 and len(r_cands) == 1:
             gp, yp, rp = g_cands[0], y_cands[0], r_cands[0]
             tl_text = re.sub(r"\([^)]*\)", " ", norm_text)
-            mg = re.search(r"(?:\bxanh\b|\bgreen\b)(?:\s+(?:trong|la|du))?\s*(\d+)\s*chu\s*ky", tl_text)
-            my = re.search(r"(?:\bvang\b|\byellow\b)(?:\s+(?:trong|la|du))?\s*(\d+)\s*chu\s*ky", tl_text)
-            mr = re.search(r"(?:\bdo\b|\bred\b)(?:\s+(?:trong|la|du))?\s*(\d+)\s*chu\s*ky", tl_text)
+            mg = (
+                re.search(r"(?:\bxanh\b|\bgreen\b)(?:\s+(?:trong|la|du))?\s*(\d+)\s*chu\s*ky", tl_text)
+                or re.search(r"(\d+)\s*chu\s*ky\s*(?:den\s*)?(?:\bxanh\b|\bgreen\b)", tl_text)
+            )
+            my = (
+                re.search(r"(?:\bvang\b|\byellow\b)(?:\s+(?:trong|la|du))?\s*(\d+)\s*chu\s*ky", tl_text)
+                or re.search(r"(\d+)\s*chu\s*ky\s*(?:den\s*)?(?:\bvang\b|\byellow\b)", tl_text)
+            )
+            mr = (
+                re.search(r"(?:\bdo\b|\bred\b)(?:\s+(?:trong|la|du))?\s*(\d+)\s*chu\s*ky", tl_text)
+                or re.search(r"(\d+)\s*chu\s*ky\s*(?:den\s*)?(?:\bdo\b|\bred\b)", tl_text)
+            )
             g_cyc = max(1, int(mg.group(1)) if mg else 3)
             y_cyc = max(1, int(my.group(1)) if my else 1)
             r_cyc = max(1, int(mr.group(1)) if mr else 3)
@@ -918,6 +956,16 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
                     order = [code for _, code in pos_hits]
                 else:
                     order = ["G", "Y", "R"]
+                m_rst_state = re.search(
+                    r"\b(?:rst|reset)\b[^.;,\n]{0,45}?(?:ve|sang|la|tai|=)\s*(?:trang\s*thai\s*)?(?:den\s*)?(do|red|vang|yellow|xanh|green)\b",
+                    tl_text,
+                )
+                if m_rst_state:
+                    rst_tok = m_rst_state.group(1)
+                    rst_code = "R" if rst_tok in ("do", "red") else ("Y" if rst_tok in ("vang", "yellow") else "G")
+                    if rst_code in order:
+                        idx = order.index(rst_code)
+                        order = order[idx:] + order[:idx]
                 c0, c1, c2 = order
                 rebuilt = [{"in": {any_rst: rst_active}, "out": _tl_out(c0)}]
                 for _ in range(cyc_map[c0] - 1):
