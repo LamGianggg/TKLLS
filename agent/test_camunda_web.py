@@ -306,7 +306,7 @@ class TestSaasAndCloudProviders(unittest.TestCase):
             st = worker.get_cloud_api_status()
             self.assertTrue(st["configured"])
             self.assertEqual(st["provider"], "gemini")
-            self.assertEqual(st["model"], "gemini-2.5-flash")
+            self.assertEqual(st["model"], "gemini-3.5-flash-lite")
             self.assertNotIn("AIza-fake-gemini-key", json.dumps(st))
 
         # Verify Groq headers + HTTP 400 response_format fallback

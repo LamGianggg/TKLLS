@@ -257,7 +257,7 @@
                 </select>
                 <input id="apiKeyInput" type="password" placeholder="API Key (để trống nếu Server đã cấu hình)"
                   class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2.5 py-1.5 text-xs font-mono w-48 focus:outline-none" />
-                <input id="apiModelInput" type="text" value="gemini-2.5-flash" placeholder="Model"
+                <input id="apiModelInput" type="text" value="gemini-3.5-flash-lite" placeholder="Model"
                   class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-white px-2.5 py-1.5 text-xs font-mono w-36 focus:outline-none" />
                 <input id="apiBaseUrlInput" type="text" value="https://generativelanguage.googleapis.com/v1beta/openai" placeholder="Base URL"
                   class="rounded-lg bg-[#0F2444] border border-[#5A80C4]/70 text-[#E3EEF9] px-2.5 py-1.5 text-xs font-mono w-56 focus:outline-none" />
@@ -454,7 +454,7 @@
     const CLOUD_PRESETS = {
       gemini: {
         base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
-        model: "gemini-2.5-flash"
+        model: "gemini-3.5-flash-lite"
       },
       groq: {
         base_url: "https://api.groq.com/openai/v1",

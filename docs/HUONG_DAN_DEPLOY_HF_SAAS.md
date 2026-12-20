@@ -80,7 +80,7 @@ git push hfspace 14b-vllm-camunda:main
    - Nếu dùng Groq Free: Name = **`GROQ_API_KEY`**, Value = `gsk_...`
    - Nếu dùng OpenRouter Free: Name = **`OPENROUTER_API_KEY`**, Value = `sk-or-...`
    - *(Tùy chọn nếu muốn nối GPU Server 14B riêng)*: thêm Variable **`TKLLS_REMOTE_URL`** = `https://xxxx.endpoints.huggingface.cloud` và Secret **`TKLLS_REMOTE_API_KEY`** = `hf_...`.
-3. Space sẽ tự rebuild (~2–4 phút). Khi trạng thái chuyển sang **Running**, kiểm tra góc trên bên phải Web thấy chấm xanh lá **`Cloud Free/API: gemini (gemini-2.5-flash)`** là hoàn tất!
+3. Space sẽ tự rebuild (~2–4 phút). Khi trạng thái chuyển sang **Running**, kiểm tra góc trên bên phải Web thấy chấm xanh lá **`Cloud Free/API: gemini (gemini-3.5-flash-lite)`** là hoàn tất!
 
 ---
 

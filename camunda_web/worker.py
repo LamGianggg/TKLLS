@@ -77,7 +77,7 @@ CLOUD_PROVIDERS: Dict[str, Dict[str, Any]] = {
     "gemini": {
         "label": "Google Gemini (Free Tier)",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-        "default_model": "gemini-2.5-flash",
+        "default_model": "gemini-3.5-flash-lite",
         "env_keys": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     },
     "groq": {
