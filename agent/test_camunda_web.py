@@ -540,6 +540,70 @@ class TestSaasAndCloudProviders(unittest.TestCase):
             self.assertNotIn("abc -g", calls_large[1][3])
             self.assertTrue(calls_large[2][1].endswith("rtl.json"))
 
+    def test_mermaid_fsm_nested_case_and_custom_state_var(self):
+        import diagram_gen
+
+        rtl = """module vending_machine(
+    input wire clk,
+    input wire rst,
+    input wire [1:0] coin,
+    output reg dispense,
+    output reg change
+);
+    localparam [1:0] S0 = 2'd0, S5 = 2'd1, S10 = 2'd2;
+    reg [1:0] current_state, next_state;
+
+    always @(*) begin
+        next_state = current_state;
+        dispense = 1'b0;
+        change = 1'b0;
+        case (current_state)
+            S0: begin
+                case (coin)
+                    2'b01: next_state = S5;
+                    2'b10: next_state = S10;
+                    default: next_state = S0;
+                endcase
+            end
+            S5: begin
+                case (coin)
+                    2'b01: next_state = S10;
+                    2'b10: begin
+                        dispense = 1'b1;
+                        next_state = S0;
+                    end
+                    default: next_state = S5;
+                endcase
+            end
+            S10: begin
+                case (coin)
+                    2'b01: begin
+                        dispense = 1'b1;
+                        next_state = S0;
+                    end
+                    2'b10: begin
+                        dispense = 1'b1;
+                        change = 1'b1;
+                        next_state = S0;
+                    end
+                    default: next_state = S10;
+                endcase
+            end
+            default: next_state = S0;
+        endcase
+    end
+endmodule
+"""
+        mmd = diagram_gen.generate_mermaid_fsm(rtl)
+        self.assertIn("stateDiagram-v2", mmd)
+        self.assertIn("S0 --> S5", mmd)
+        self.assertIn("S0 --> S10", mmd)
+        self.assertIn("S5 --> S10", mmd)
+        self.assertIn("S5 --> S0", mmd)
+        self.assertIn("S10 --> S0", mmd)
+        self.assertNotIn("2'b01", mmd)
+        self.assertNotIn("2'b10", mmd)
+
 
 if __name__ == "__main__":
     unittest.main()

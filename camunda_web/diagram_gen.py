@@ -180,41 +180,151 @@ def generate_mermaid_block(verilog_code: str, module_name: str) -> str:
     return "\n".join(lines)
 
 
+def _parse_verilog_int(lit: str) -> Optional[int]:
+    """Parse simple Verilog integer literals (e.g. 2'b01, 2'd3, 4'hA, 0) into int."""
+    s = (lit or "").strip().replace("_", "")
+    m = re.fullmatch(r"(?:\d+)?'([bBdDhHoO])([0-9a-fA-F]+)", s)
+    if m:
+        base_map = {"b": 2, "d": 10, "h": 16, "o": 8}
+        try:
+            return int(m.group(2), base_map[m.group(1).lower()])
+        except ValueError:
+            return None
+    if re.fullmatch(r"\d+", s):
+        return int(s)
+    return None
+
+
+def _extract_case_blocks(clean: str) -> List[Tuple[str, str]]:
+    """Extract balanced outer case/casex/casez (var) ... endcase blocks."""
+    blocks: List[Tuple[str, str]] = []
+    token_re = re.compile(r"\b(case[xz]?)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)|\b(endcase)\b")
+    stack: List[Tuple[str, int]] = []
+    for m in token_re.finditer(clean):
+        if m.group(1):
+            stack.append((m.group(2), m.end()))
+        elif m.group(3) and stack:
+            var_name, body_start = stack.pop()
+            if not stack:
+                blocks.append((var_name, clean[body_start : m.start()]))
+    return blocks
+
+
+def _split_top_level_case_branches(body: str) -> List[Tuple[str, str]]:
+    """Split a case body into (label, branch_code) pairs ONLY at nesting depth 0."""
+    nested_spans: List[Tuple[int, int]] = []
+    token_re = re.compile(r"\b(case[xz]?)\b|\b(endcase)\b")
+    depth = 0
+    span_start = -1
+    for m in token_re.finditer(body):
+        if m.group(1):
+            if depth == 0:
+                span_start = m.start()
+            depth += 1
+        elif m.group(2) and depth > 0:
+            depth -= 1
+            if depth == 0 and span_start >= 0:
+                nested_spans.append((span_start, m.end()))
+                span_start = -1
+
+    def _in_nested(pos: int) -> bool:
+        return any(s <= pos < e for s, e in nested_spans)
+
+    label_re = re.compile(
+        r"(?:^|[;\n]|\bend\b|\bendcase\b)\s*([A-Za-z0-9_']+)(?:\s*,\s*[A-Za-z0-9_']+)*\s*:",
+        re.MULTILINE,
+    )
+    labels: List[Tuple[str, int, int]] = []
+    for lm in label_re.finditer(body):
+        lbl_start = lm.start(1)
+        if _in_nested(lbl_start):
+            continue
+        labels.append((lm.group(1).strip(), lm.start(), lm.end()))
+
+    branches: List[Tuple[str, str]] = []
+    for idx, (lbl, _ls, content_start) in enumerate(labels):
+        content_end = labels[idx + 1][1] if idx + 1 < len(labels) else len(body)
+        branches.append((lbl, body[content_start:content_end]))
+    return branches
+
+
 def generate_mermaid_fsm(verilog_code: str) -> str:
     """
-    Extract FSM states and transitions from Verilog `case (state)` blocks if present,
-    returning a Mermaid `stateDiagram-v2` string (or empty string if not an FSM).
+    Extract FSM states and transitions from Verilog `case (state)` blocks (including nested
+    `case (input)` blocks and flexible state variable names), returning a Mermaid
+    `stateDiagram-v2` string (or empty string if not an FSM).
     """
     clean = re.sub(r"//.*", "", verilog_code)
     clean = re.sub(r"/\*.*?\*/", "", clean, flags=re.DOTALL)
 
-    # Collect parameter / localparam state names
+    # Collect parameter / localparam state names and numeric encodings
     state_names = set()
-    for m in re.finditer(r"\b(?:localparam|parameter)\b[^;]*?;", clean):
+    val_to_state: Dict[int, str] = {}
+    for m in re.finditer(r"\b(?:localparam|parameter)\b[^;]*?;", clean, flags=re.DOTALL):
         stmt = m.group(0)
-        for assign_m in re.finditer(r"\b([A-Z][A-Z0-9_]{1,})\s*=", stmt):
-            state_names.add(assign_m.group(1))
+        for assign_m in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([0-9a-fA-F'bBdDhHoO_]+)", stmt):
+            name = assign_m.group(1)
+            lit = assign_m.group(2)
+            state_names.add(name)
+            parsed_val = _parse_verilog_int(lit)
+            if parsed_val is not None and parsed_val not in val_to_state:
+                val_to_state[parsed_val] = name
 
-    # Find case (...) ... endcase blocks
-    case_blocks = re.findall(r"\bcase\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)(.*?)\bendcase", clean, flags=re.DOTALL)
+    case_blocks = _extract_case_blocks(clean)
     if not case_blocks:
         return ""
 
+    known_state_vars = {
+        "next_state",
+        "nxt_state",
+        "state_next",
+        "state_n",
+        "current_state",
+        "curr_state",
+        "present_state",
+        "fsm_state",
+        "state",
+        "next",
+        "ns",
+        "cs",
+        "st",
+    }
+
+    def _resolve_state_tok(tok: str) -> str:
+        raw = tok.strip()
+        if raw in state_names:
+            return raw
+        parsed = _parse_verilog_int(raw)
+        if parsed is not None and parsed in val_to_state:
+            return val_to_state[parsed]
+        return raw
+
     transitions: List[Tuple[str, str]] = []
     for var_name, body in case_blocks:
-        # Split by state labels like S_IDLE: or IDLE:
-        label_matches = list(re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:", body))
-        for idx, lm in enumerate(label_matches):
-            src_state = lm.group(1)
-            if src_state == "default":
-                continue
-            start = lm.end()
-            end = label_matches[idx + 1].start() if idx + 1 < len(label_matches) else len(body)
-            branch = body[start:end]
+        var_low = var_name.lower()
+        looks_like_state_case = (var_low in known_state_vars) or ("state" in var_low) or (var_low in ("cs", "ns", "st"))
+        branches = _split_top_level_case_branches(body)
+        if not branches:
+            continue
 
-            # Look for assignments to state / next_state
-            for nxt_m in re.finditer(r"\b(?:next_state|state|next|ns|cs)\s*(?:<=|=)\s*([A-Za-z_][A-Za-z0-9_]*)\s*;", branch):
-                dst_state = nxt_m.group(1)
+        target_vars = set(known_state_vars)
+        if looks_like_state_case:
+            target_vars.add(var_name)
+        target_pattern = "|".join(sorted((re.escape(v) for v in target_vars), key=len, reverse=True))
+        assign_re = re.compile(rf"\b(?:{target_pattern})\s*(?:<=|=)\s*([A-Za-z0-9_']+)\s*;")
+
+        for raw_src, branch in branches:
+            if raw_src == "default":
+                continue
+            src_state = _resolve_state_tok(raw_src)
+            if not looks_like_state_case and src_state not in state_names:
+                continue
+            for nxt_m in assign_re.finditer(branch):
+                dst_state = _resolve_state_tok(nxt_m.group(1))
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", src_state):
+                    continue
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", dst_state):
+                    continue
                 if not state_names or (src_state in state_names or dst_state in state_names):
                     pair = (src_state, dst_state)
                     if pair not in transitions:
