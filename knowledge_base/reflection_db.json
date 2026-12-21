@@ -163,5 +163,38 @@
     "source": "seed",
     "verified": true,
     "success_count": 2
+  },
+  {
+    "error_type": "memory_pointer_width_mismatch",
+    "pattern": "rd_ptr|wr_ptr|addr_width|\\$clog2.*not supported|out of bounds.*mem",
+    "normalized_signature": "memory_pointer_width_mismatch",
+    "diagnosis": "FIFO/RAM pointer or address bus width does not match DEPTH (or uses $clog2 unsupported by Quartus II 13.0sp1).",
+    "remedy": "Declare explicit parameter ADDR_WIDTH = 3 (for DEPTH = 8) or use a constant function instead of $clog2, and size wr_ptr/rd_ptr to [ADDR_WIDTH-1:0] (or [ADDR_WIDTH:0] for full/empty MSB tracking).",
+    "repair_action": "manual_llm_hint",
+    "source": "memory_fix",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "fifo_simultaneous_rw_full_empty",
+    "pattern": "fifo.*mismatch|full.*empty|count.*overflow|count.*underflow",
+    "normalized_signature": "fifo_simultaneous_rw_full_empty",
+    "diagnosis": "Synchronous FIFO mis-updates count, full, or empty flags during simultaneous write and read (wr_en && rd_en).",
+    "remedy": "Handle 2'b10 (write only: count <= count + 1), 2'b01 (read only: count <= count - 1), and 2'b11 (simultaneous read/write: keep count unchanged, update both mem[wr_ptr] and dout). Derive full = (count == DEPTH) and empty = (count == 0).",
+    "repair_action": "manual_llm_hint",
+    "source": "memory_fix",
+    "verified": true,
+    "success_count": 1
+  },
+  {
+    "error_type": "memory_array_multi_driver",
+    "pattern": "multiple constant drivers.*mem|Error \\(10028\\).*mem",
+    "normalized_signature": "memory_array_multi_driver",
+    "diagnosis": "Dual-port RAM or register file drives the same memory array 'mem' from two separate always blocks, causing Quartus error 10028.",
+    "remedy": "Consolidate all writes to 'mem' into a single always @(posedge clk) block, or keep Port A and Port B writes strictly non-overlapping with explicit priority.",
+    "repair_action": "manual_llm_hint",
+    "source": "memory_fix",
+    "verified": true,
+    "success_count": 1
   }
 ]

@@ -1,0 +1,291 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue}
+\usepackage{url}
+\urlstyle{same}
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setmonofont[Scale=0.86]{Courier New}
+\makeatletter
+\def\UrlBreaks{\do\/\do-\do_\do.}
+\renewcommand{\refname}{REFERENCES}
+% Render IEEEtran numbered section headings uppercase & subsections as A., B., ...
+\def\@sect#1#2#3#4#5#6[#7]#8{%
+  \ifnum #2>\c@secnumdepth \let\@svsec\@empty
+  \else \refstepcounter{#1}%
+    \ifnum#2=1\relax\edef\@svsec{\thesection.\hskip 0.5em}%
+    \else\ifnum#2=2\relax\edef\@svsec{\Alph{subsection}.\hskip 0.5em}%
+    \else\edef\@svsec{\csname the#1\endcsname.\hskip 0.5em}\fi\fi\fi
+  \@tempskipa #5\relax
+  \ifdim \@tempskipa>\z@
+    \begingroup #6\relax
+    \ifnum#2=1\relax\@hangfrom{\hskip #3\relax\@svsec}{\interlinepenalty \@M \centering\MakeUppercase{#8}\par}%
+    \else\@hangfrom{\hskip #3\relax\@svsec}{\interlinepenalty \@M #8\par}\fi
+    \endgroup
+    \csname #1mark\endcsname{#7}%
+  \else
+    \def\@svsechd{#6\hskip #3\relax \@svsec #8\csname #1mark\endcsname{#7}}%
+  \fi
+  \@xsect{#5}}
+\makeatother
+
+\begin{document}
+
+\title{From Natural-Language Specifications to Verified FPGA Prototypes: A Bilingual Retrieval-Augmented Spec-to-RTL Pipeline with Closed-Loop EDA Verification}
+
+\author{
+\IEEEauthorblockN{Nguyen Trung Nam, Nguyen Lam Giang, Mo Bui Hai Yen,\\
+Tran Thu Phuong, Dao Ngoc Bich, and Do Thi Phuong Linh}
+\IEEEauthorblockA{Vietnam Japan University, Vietnam National University, Hanoi\\
+Hanoi, Vietnam\\
+Email: trungnam412006@gmail.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Translating natural-language requirements into synthesizable register-transfer level (RTL) code by hand is slow and error prone in digital logic courses and small-scale FPGA prototyping. This paper presents a unified pipeline that combines a rule-based Spec2RTL agent, a closed-loop ModelSim and Quartus II flow, a Camunda 8 workflow engine, and a bilingual retrieval-augmented generation (RAG) layer over a verified Verilog knowledge base. A Vietnamese or English specification is first parsed into a machine-checkable port contract with domain and architectural guards. Hybrid retrieval (BM25, character 3-gram, concept dictionary, and semantic vectors fused by reciprocal rank fusion) over a merged 4,178-design knowledge base then conditions a locally distilled Qwen2.5-Coder model trained with supervised fine-tuning and direct preference optimization. Generated Verilog-2001 code is forced to the port contract, linted by a static hardware checker, simulated with boundary-diversified self-checking testbenches, and repaired by an evidence-driven reflection loop (repair cards and deterministic Verilog-2001 rules) before complete Quartus II projects (project, symbol, schematic, waveform, and resource reports) are emitted. On a 26-task end-to-end benchmark, the distilled 14B model reaches 66.7\% first-pass functional accuracy and 70.8\% after reflection, with both out-of-scope and oversized-architecture guards rejecting properly. The evaluation harness passes 30/30 upstream golden testbenches. We also report retrieval degradation on the enlarged corpus and template designs that still fail synthesis.
+\end{abstract}
+
+\begin{IEEEkeywords}
+spec-to-RTL generation, Verilog, large language model, retrieval-augmented generation, FPGA, closed-loop verification, Vietnamese specifications.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+Designing digital logic, from a 7-segment decoder to a universal asynchronous receiver-transmitter (UART) or a finite-state machine (FSM) lock controller, still requires a human to turn an informal requirement into synthesizable hardware description language (HDL) code, write a testbench, simulate, and iterate through electronic design automation (EDA) tools by hand. In teaching laboratories, this cycle takes up most of a student's time and introduces subtle bugs: mismatched port widths, wrong reset polarity, incomplete case statements that infer latches, and testbenches that only check that simulation does not crash instead of verifying cycle-accurate behavior. Large language models (LLMs) can draft register-transfer level (RTL) Verilog from text, yet unconstrained sampling frequently breaks interface contracts, uses constructs outside the synthesizable Verilog-2001 subset (standardized in IEEE Std. 1364-2005~\cite{b1}), or produces code that compiles cleanly on paper but was never simulated.
+
+Two failure modes motivate this work. First, purely template-driven generators stay reliable only inside the circuit families their authors wrote down. Our baseline rule-based agent passes 100\% of checks on only about 38\% of 100 standardized prompts, mostly the 25 classical families covered by hand-written templates; unfamiliar blocks fall back to generic placeholders or leave inputs dangling. Second, purely neural generators lack a ground-truth anchor, even though bit-width arithmetic, reset polarity, and serial framing must be exact. Recent systems address pieces of this pipeline. Spec2RTL-Agent~\cite{b4} decomposes complex specifications through C++ and high-level synthesis (HLS), CorrectHDL~\cite{b5} uses an HLS-generated reference to repair errors, VeriSegue~\cite{b6} pairs a local reinforcement-learning verifier with cloud reasoning for large processors, and an evidence-driven agent~\cite{b7} repairs code from normalized tool logs. None of these packages a fully local, tool-closed flow that starts from Vietnamese or English specifications of standard digital blocks and ends with Quartus II projects students can open, simulate, and synthesize.
+
+This paper combines two complementary efforts into one pipeline with three contributions.
+\begin{enumerate}
+\item A port contract parsed automatically from bilingual (Vietnamese and English) specifications (module name, ports, and widths), protected by domain and architectural guards that reject analog/radio-frequency (RF) and oversized system-on-chip (SoC) requests with explicit reasons.
+\item Contract-guided generation coupled through hybrid retrieval-augmented generation (RAG) to a merged 4,178-design bilingual knowledge base and to locally distilled Qwen2.5-Coder students. Students are trained by teacher distillation behind a three-stage truth oracle (port matching, static linting, and ModelSim compilation and simulation), so inference runs offline and hardware intellectual property stays inside the laboratory.
+\item A closed loop built around industry EDA tools and orchestrated by Camunda 8. Every candidate is forced to the port contract, linted, simulated with boundary-diversified self-checking testbenches, repaired through evidence-driven reflection, and packaged as a Quartus II project whose verified designs return to the knowledge base.
+\end{enumerate}
+Section~\ref{sec:related} reviews related work, Section~\ref{sec:arch} describes the architecture, Section~\ref{sec:eval} reports experiments, and Section~\ref{sec:conclusion} concludes.
+
+\section{Related Work}
+\label{sec:related}
+\textbf{Spec-to-RTL benchmarks.} VerilogEval~\cite{b2} and RTLLM~\cite{b3} showed that LLMs solve textbook combinational and simple sequential problems reasonably well but drop sharply on exact interface copying, uncommon bit widths, and multi-cycle protocols. VeriPrefer~\cite{b8} derives preference feedback from tool outcomes: a design that fails simulation is a negative example and its repaired successor is a positive one. Our reflection loop and data flywheel apply the same idea using simulator logs as the feedback signal.
+
+\textbf{Agent systems.} Spec2RTL-Agent~\cite{b4} generates synthesizable C++ through multiple intermediate representations and converts it with HLS, cutting manual intervention on three complex specifications; however, it requires an HLS flow that many teaching laboratories lack. CorrectHDL~\cite{b5} likewise uses HLS output as a functional reference for differential repair. VeriSegue~\cite{b6} targets RISC-V-scale verification with a local-cloud oracle split, and evidence-driven C-to-HLS conversion~\cite{b7} shows that normalized tool logs plus a repair-card pool transfer across generators. We borrow boundary-diversified testbenches and backward slicing from VeriSegue~\cite{b6}, deterministic Verilog-2001 repair rules following CorrectHDL~\cite{b5}, and the repair-card discipline of~\cite{b7}, applying them to direct Verilog generation for single-clock standard blocks (counters, timers, first-in first-out buffers (FIFOs), UART/serial peripheral interface (SPI), arithmetic logic units (ALUs), decoders, and FSM controllers). These blocks make up roughly 70\% of laboratory infrastructure tasks, and we support Vietnamese specifications directly alongside English.
+
+\textbf{Retrieval and adaptation.} RAG~\cite{b12} grounds a generator in retrieved verified artifacts. For hardware, retrieval depends on structure as well as wording: a synchronous-reset counter cannot stand in for an asynchronous-reset counter even when their text descriptions look nearly identical. VerilogDB~\cite{b9} supplies the large verified design pool that such a pipeline requires. Low-rank adaptation (LoRA)~\cite{b11} specializes a frozen base model cheaply. We apply supervised fine-tuning (SFT) followed by direct preference optimization (DPO) on EDA-verified specification/RTL pairs, mining preference pairs from failed and repaired attempts in the spirit of~\cite{b8}.
+
+\section{Proposed System Architecture}
+\label{sec:arch}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig1.png}
+\caption{Unified Spec2RTL architecture orchestrated by Camunda 8 (Zeebe): specification analysis and guards, hybrid retrieval, contract-guided RTL generation, three-oracle verification (static linting, ModelSim simulation, and port audit), evidence-driven reflection, Quartus II packaging, and harvesting of verified designs back into the knowledge base.}
+\label{fig:arch}
+\end{figure*}
+
+Fig.~\ref{fig:arch} gives an overview of the unified pipeline, which is organized into four stages coordinated by a Camunda 8 (Zeebe) workflow engine.
+
+\subsection{Specification Analysis and Guards}
+\label{sec:arch_spec}
+The specification analyzer folds Vietnamese diacritics to ASCII, extracts the module name, and parses port declarations from Markdown tables, bullet lists, or prose across three priority tiers, recording each port's direction and bus width. The resulting port contract governs every downstream artifact. Two guards run before generation begins: an out-of-scope guard rejects analog/mixed-signal, high-speed physical-layer (PHY), and non-technical requests, and an architectural-boundary guard rejects monolithic SoC or AI-accelerator requests that need decomposition into smaller blocks. Section~\ref{sec:eval} evaluates both guards; each rejects with an explicit reason instead of emitting an incorrect design.
+
+\subsection{Hybrid Retrieval over a Merged Knowledge Base}
+\label{sec:arch_rag}
+The knowledge base consolidates EDA-verified laboratory designs and curated open-source Verilog corpora into 4,178 designs indexed by module ID, from which a strictly filtered 3,711-design subset (100\% clean \texttt{iverilog} compilation) is used for ORPO training and zero-leakage evaluation. Each entry stores specification text, golden RTL, and structural metadata (sequential class, clock edge, reset type, parameter presence, and EDA-verification flags). Retrieval fuses four signals using reciprocal rank fusion (RRF): a hardware-concept dictionary, BM25 over folded tokens, character 3-gram Jaccard similarity, and a semantic vector branch using multilingual embeddings when available, falling back to term frequency--inverse document frequency (TF-IDF) with truncated singular value decomposition (SVD) when no GPU is present. Hard structural filters drop candidates that contradict the contract (sequential versus combinational class, synchronous versus asynchronous reset, or target-name collision). At most two reference designs, truncated to 45 lines each and admitted only above a confidence threshold, enter the generation prompt. A TF-IDF family-centroid index over trained circuit families complements the general retriever. Designs verified by the pipeline itself are deduplicated by code hash and written back to the knowledge base, forming a closed data flywheel.
+
+\subsection{RTL Generation: Distilled Models and Fallback}
+\label{sec:arch_gen}
+Offline, a teacher model (Gemini) produces a short structured analysis and Verilog-2001 RTL for each specification. Every teacher output passes a three-stage truth oracle (port-contract match, static linting, and ModelSim compilation, plus simulation whenever a testbench exists) and one self-correction round; first-attempt failures that the teacher repairs become preference pairs. The merged training corpus contains 1,637 teacher samples, 2,724 SFT examples, and 1,794 preference pairs. It first trains Qwen2.5-Coder~\cite{b10} student models (3B and 14B) with LoRA SFT (rank 16) followed by DPO. In the subsequent training stage of the same pipeline, the 14B and 7B students are upgraded with full-layer LoRA (rank 32) and odds-ratio preference optimization (ORPO, \texttt{kb4\_orpo}) on the strictly filtered 3,711-design subset, paired with a dedicated repair adapter (\texttt{kb3\_lora\_repair}, 68.8M parameters) for closed-loop error recovery. At inference time, the distilled model generates RTL conditioned on the contract and retrieved references. A port enforcer then rewrites the module header to match the contract exactly. When no model output is usable, a deterministic template generator covering 27 hand-verified circuit families takes over as a fallback; we report fallback outputs separately so they are never counted as model successes. Safety checks in the enforcer skip rewriting legacy non-ANSI headers and implausible extracted port lists so a parser error cannot corrupt a valid interface.
+
+\subsection{Verification: Linting, Testbenches, and Port Audit}
+\label{sec:arch_verif}
+Every candidate passes the same checks in a fixed order. First, the static linter cleans common LLM artifacts, lowers a SystemVerilog subset (\texttt{typedef-enum} state declarations, function headers, and port kinds) into Verilog-2001, and checks structural rules: dangling inputs, unassigned outputs, inferred latches, blocking/non-blocking assignment misuse, SystemVerilog keywords rejected by Quartus II 13.0sp1, impossible width comparisons (such as an 8-bit signal compared against 255 with \texttt{>}), unused input ports, multiple \texttt{always}-block drivers on one signal (Quartus error 10028), duplicate FSM state encodings, over-wide binary literals, and reset-style agreement with the contract. These later checks were added after several template-generated designs failed synthesis due to multiple drivers.
+
+Second, simulation runs in ModelSim (preferred) or Icarus Verilog using self-checking testbenches equipped with a scoreboard and a watchdog timeout. Generated testbenches are tailored per circuit family and cover five boundary regions (zero/minimum, interior, mode contrast, upper/maximum, and signed-edge) to exercise saturation, wrap-around, and sign limits beyond nominal inputs. For benchmark evaluation, the same harness accepts upstream golden testbenches: VerilogEval benches compare the candidate (renamed to \texttt{TopModule}) cycle by cycle against \texttt{RefModule}, while RTLLM benches (with their \texttt{\$readmemh} data files) check outputs directly. Feeding the golden RTL itself through this harness passes 30/30 tasks, isolating harness errors from generator errors. Third, a port auditor checks the invariant \texttt{spec = RTL = symbol (BSF) = schematic (BDF)} across case-sensitive names, directions, and bit widths.
+
+\subsection{Evidence-Driven Reflection}
+\label{sec:arch_refl}
+When verification fails, the reflection agent normalizes the simulator or linter log into a path-independent error signature, extracts a backward RTL slice up to three dependency hops around the offending signal or line, and matches the signature against 15 repair cards (each storing a normalized signature, repair action, source, and verification count). Deterministic Verilog-2001 repair rules complement the cards, fixing SystemVerilog \texttt{int} declarations to \texttt{integer}, duplicated parameters, \texttt{wire} signals driven inside \texttt{always} blocks, and clocked sensitivity lists on combinational modules. Up to three repair rounds run per design. A repair confirmed by re-simulation increments its card's success count, updating the pool strictly from verified tool outcomes.
+
+\subsection{Quartus II Packaging}
+\label{sec:arch_pkg}
+A passing design is packaged as a Quartus II 13.0sp1~\cite{b13} project targeting the Cyclone II device (EP2C35F672C6). Artifacts include \texttt{.qpf}/\texttt{.qsf} project files, a block symbol file (\texttt{.bsf}) built from the RTL header, a wired schematic block diagram file (\texttt{.bdf}) instantiating that symbol, and a vector waveform file (\texttt{.vwf}). After Analysis and Synthesis, a profiler parses \texttt{.map.summary} for logic elements (LEs), flip-flop registers (FFs), and I/O pins. The flow is limited to a single Verilog-2001 module (combinational or single-clock sequential); larger Tier-4 systems such as multi-core SoCs are decomposed into blocks and wired in the block editor, matching standard laboratory hierarchy exercises.
+
+\subsection{Camunda 8 BPMN Workflow Orchestration and Web UI}
+\label{sec:arch_camunda}
+To make the multi-stage pipeline observable and resumable in a teaching laboratory, a Camunda 8 (Zeebe) workflow engine executes a formal Business Process Model and Notation (BPMN) 2.0 definition (\texttt{spec2rtl\_process.bpmn}). Each step (specification parsing and guards, hybrid RAG retrieval, RTL generation, static linting, ModelSim simulation, reflection, and Quartus II packaging) runs as an isolated Zeebe job worker (\texttt{worker.py}) communicating over gRPC. When Docker or a standalone Zeebe broker is unavailable, an embedded portable BPMN mode executes the same step graph inside the Python process.
+
+A FastAPI backend (\texttt{camunda\_web}) and desktop launcher (\texttt{Spec2RTL.exe}) expose this workflow through the interface shown in Fig.~\ref{fig:ui}. Students enter Vietnamese or English prompts (or select built-in presets such as a 4-bit counter, 8-op ALU, traffic-light FSM, vending-machine FSM, $8\times8$ FIFO, or BCD-to-Excess-3 converter), inspect live SVG logic schematics, block diagrams, FSM graphs, Verilog RTL, testbenches, simulation logs, and waveforms, and download Quartus II archives. An AI-backend selector defaults to automatic routing across local weights, a laboratory GPU server, and optional cloud API keys so classrooms without local GPUs can still run the pipeline, while a \texttt{+ Custom Testbench (.v)} control lets instructors attach external testbenches.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.94\columnwidth]{fig_ui.png}
+\caption{Spec2RTL 14B web and desktop interface (\texttt{camunda\_web} / \texttt{Spec2RTL.exe}) with embedded portable BPMN mode, multi-backend routing (Cloud Free / GPU Server / Local), and custom testbench upload.}
+\label{fig:ui}
+\end{figure}
+
+\section{Evaluation}
+\label{sec:eval}
+
+\subsection{Experimental Setup}
+\label{sec:eval_setup}
+We report three evaluations. (1) End-to-end generation runs 26 tasks (24 RTL designs across eight design categories plus two guard tests) using the distilled Qwen2.5-Coder-14B (SFT+DPO) model through port enforcement, linting, boundary-diversified testbenches, ModelSim, up to three reflection rounds, and Quartus II synthesis. (2) Retrieval tests 28 keyword-avoiding natural-language queries (14 Vietnamese and 14 English) over the merged 5,815-sample corpus (4,178 knowledge-base designs plus 1,637 teacher samples held in RAM), comparing keyword, BM25, hybrid RRF, and vector-only latent semantic analysis (LSA) modes via Recall@1, Recall@3, and mean reciprocal rank (MRR@3). (3) Synthesis runs fresh \texttt{quartus\_map} jobs on Cyclone II across seven repository projects. A design counts as passed only if it compiles, passes every testbench scenario, and completes synthesis; token likelihood is never used as a correctness metric.
+
+\subsection{End-to-End Generation Results}
+\label{sec:eval_e2e}
+Table~\ref{tab:e2e} and Fig.~\ref{fig:e2e} summarize the 26-task benchmark. The distilled model produces a syntactically valid module on all 24 RTL tasks and passes 16/24 (66.7\%) on the first simulation. Reflection repairs one additional design (an ALU testbench port mismatch), bringing the final RTL pass rate to 17/24 (70.8\%). Both guard tests reject as intended, yielding 19/26 (73.1\%) whole-pipeline success. Generated testbenches average 150 lines and 7 scenarios (3,608 lines and 168 scenarios total, with 136 passed and 17 failed assertions), cover all five boundary regions in 22/24 cases (95.8\%), and always include watchdog and scoreboard logic. Of the 17 passing designs, 15 synthesized directly in \texttt{quartus\_map} (312 LEs and 97 FFs combined), while two fell back to static structural estimation after a multi-driver elaboration error and are excluded from synthesis success counts.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{End-to-End Results by Category (26 Tasks = 24 RTL + 2 Guards)}
+\label{tab:e2e}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+\textbf{Category} & \textbf{Tasks} & \textbf{Pass@1} & \textbf{Final} \\
+\midrule
+Basic digital & 4 & 4/4 & 4/4 \\
+Combinational and ALU & 4 & 1/4 & 2/4 \\
+Sequential and FSM & 4 & 3/4 & 3/4 \\
+Memory & 2 & 0/2 & 0/2 \\
+Peripheral and communication & 3 & 3/3 & 3/3 \\
+Security and crypto & 1 & 1/1 & 1/1 \\
+Clock and error handling & 3 & 2/3 & 2/3 \\
+External benchmarks & 3 & 2/3 & 2/3 \\
+Guard tests (rejected) & 2 & -- & 2/2 \\
+\midrule
+\textbf{Total (RTL tasks)} & \textbf{24} & \textbf{16/24} & \textbf{17/24} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{fig_e2e.pdf}
+\caption{End-to-end functional accuracy (Pass@1 vs.\ Final after reflection) across all eight RTL task categories.}
+\label{fig:e2e}
+\end{figure}
+
+The seven RTL failures stem from three causes: logic errors in three model outputs (barrel-shifter staging, digital-lock transition timing, and a missing output assignment), port-extraction or enforcement mismatches in three (signed ports, parameterized headers, and a missed address port), and one testbench classification mismatch. Memory blocks (synchronous FIFO and dual-port RAM) fail outright and represent our clearest weakness. Although reflection adds only +1 passing design here, it repaired compile errors on two more designs into simulatable code, exposing underlying logic bugs rather than masking them under syntax failures. A four-configuration ablation (base model, distilled, distilled+RAG, and full pipeline) using upstream golden testbenches is implemented and sanity-checked (30/30 golden references pass); GPU execution remains planned future work and is not reported here.
+
+\subsection{Retrieval Results}
+\label{sec:eval_rag}
+Table~\ref{tab:retrieval} and Fig.~\ref{fig:retrieval} compare retrieval modes on the merged 5,815-sample corpus. BM25 leads across all metrics (Recall@1 46.4\%, Recall@3 64.3\%, MRR@3 0.536), ahead of hybrid RRF (32.1\%, 64.3\%, 0.458), keyword matching (28.6\%, 50.0\%, 0.387), and vector-only LSA (28.6\%, 42.9\%, 0.345). First, expanding the corpus from 643 to 5,815 samples lowered hybrid precision compared with our earlier measurement (MRR 0.655 on the smaller corpus), because near-duplicate entries compete for top ranks and the offline TF-IDF/SVD branch cannot disambiguate them. Second, language performance is uneven: Vietnamese queries reach MRR 0.81 under BM25, whereas English keyword-avoiding queries stay below 0.27 in every mode because the offline semantic index does not align English paraphrases with Vietnamese reference specs. Enlarging the corpus without multilingual embeddings hurt precision, making a multilingual embedding model our top retrieval priority.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Retrieval Performance (28 Keyword-Avoiding Queries, 5,815-Sample Corpus)}
+\label{tab:retrieval}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+\textbf{Mode} & \textbf{Recall@1} & \textbf{Recall@3} & \textbf{MRR@3} \\
+\midrule
+Keyword & 28.6\% & 50.0\% & 0.387 \\
+BM25 & 46.4\% & 64.3\% & 0.536 \\
+Hybrid RRF & 32.1\% & 64.3\% & 0.458 \\
+Vector only (LSA) & 28.6\% & 42.9\% & 0.345 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.93\columnwidth]{fig_retrieval.pdf}
+\caption{Retrieval performance (Recall@1, Recall@3, and MRR@3 scaled by 100) across four retrieval modes on the 5,815-sample merged corpus.}
+\label{fig:retrieval}
+\end{figure}
+
+\subsection{FPGA Resource Results}
+\label{sec:eval_fpga}
+Table~\ref{tab:resources} and Fig.~\ref{fig:resources} report fresh \texttt{quartus\_map} Analysis and Synthesis runs on Cyclone II (EP2C35F672C6) for seven repository projects. Four synthesized cleanly; the traffic-light FSM, the sole sequential controller in the set, uses 28 LEs and 8 registers. The remaining three projects (UART transmitter, digital-lock FSM, and an ALU whose schematic top level no longer elaborates) failed with multiple-constant-driver errors in template-generated RTL, the same defect class that the ported multi-driver lint check now catches before synthesis. We include only measured syntheses in Table~\ref{tab:resources} and report the three template failures alongside them. No timing ($F_{\max}$) numbers are claimed because only Analysis and Synthesis (without fitting or timing analysis) was executed.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Measured Quartus II Resources (Cyclone II EP2C35F672C6, \texttt{quartus\_map})}
+\label{tab:resources}
+\centering
+\footnotesize
+\begin{tabular}{llccc}
+\toprule
+\textbf{Design} & \textbf{Type} & \textbf{LEs} & \textbf{FFs} & \textbf{Pins} \\
+\midrule
+Priority encoder 8-to-3 & Combinational & 7 & 0 & 12 \\
+Mux 8-to-1 & Combinational & 5 & 0 & 19 \\
+Counter 4-bit & Sequential & 4 & 4 & 7 \\
+Traffic-light FSM & Sequential FSM & 28 & 8 & 9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.92\columnwidth]{fig_resources.pdf}
+\caption{Measured Quartus II resource utilization (LEs, FFs, and I/O Pins) on Cyclone II EP2C35F672C6.}
+\label{fig:resources}
+\end{figure}
+
+\subsection{Extended 14B/7B ORPO and Zero-Leakage Evaluation}
+\label{sec:eval_orpo}
+Table~\ref{tab:orpo} reports the second-stage evaluation of the same pipeline using full-layer LoRA (rank 32) with ORPO (\texttt{kb4\_orpo}), the dedicated repair adapter (\texttt{kb3\_lora\_repair}, 68.8M parameters), and two-tier adaptive verification (\texttt{contract\_vectors} plus a \texttt{smoke\_vectors} fallback for long-cycle modules) on the strictly filtered 3,711-design subset of our knowledge base. On a 76-circuit zero-leakage benchmark (1-shot without RAG, 464 duplicate hashes blocked), the 14B model compiles and lints 76/76 designs cleanly and improves functional Pass@1 under \texttt{vvp} from 55.38\% (36/65) to 78.46\% (51/65), reaching 80.26\% overall pass. On 10 real Tier 1--3 circuits executed on the laboratory GPU server, closed-loop repair lifts success from 6/10 (Pass@1) to 8/10 (Pass@3, with 100\% on Tier 1--2) at 13.2~s per circuit (22.56~tok/s). On the lighter 7B model with RAG, LoRA raises first-pass generation from 2/6 (33.3\%) to 5/6 (83.3\%), achieves 99.50\% token accuracy on held-out parameterized designs (NLL 0.618 to 0.039), and reaches 95.68\% on 25 held-out teacher-distilled circuits (NLL 0.237 to 0.174, a 26.9\% reduction). All 53 unit tests pass.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Second-Stage ORPO, Repair Adapter, and Zero-Leakage Evaluation}
+\label{tab:orpo}
+\centering
+\footnotesize
+\begin{tabular}{p{3.45cm}p{4.35cm}}
+\toprule
+\textbf{Evaluation} & \textbf{Measured Result} \\
+\midrule
+14B zero-leakage (76 circuits, 1-shot, no RAG) & Compile/Lint: 76/76 (100\%); FuncPass@1: 55.38\% $\rightarrow$ 78.46\%; Overall: 80.26\% \\
+14B closed-loop, Lab GPU (10 circuits, Tier 1--3) & Pass@1: 6/10 (60.0\%) $\rightarrow$ Pass@3: 8/10 (80.0\%); 13.2~s/circuit (22.56~tok/s) \\
+7B generation w/ RAG (6 unseen circuits) & Base: 2/6 (33.3\%) $\rightarrow$ LoRA+RAG: 5/6 (83.3\%) \\
+7B token accuracy (held-out parametric) & 99.50\% (NLL: 0.618 $\rightarrow$ 0.039) \\
+7B token accuracy (25 teacher circuits) & 95.68\% (NLL: 0.237 $\rightarrow$ 0.174, $-$26.9\%) \\
+Regression unit tests & 53/53 PASS \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Regression Testing and Limitations}
+\label{sec:eval_limits}
+Five passing regression suites protect the codebase: a static-linter suite (5 checks), a 20-case specification and pin-style robustness suite, a 33-case scenario suite (contract oracles, strict pulse rejection, multi-driver and reset-gate linting, and strict port audits), a model-flow suite (6 tests), and a Python-oracle suite (5 tests). Integrating the full pipeline required three compatibility fixes: rebuilding the retriever index after filtering, post-filtering results by reset and sequential class, and enforcing case- and width-sensitive port audits.
+
+Five limitations remain: (i) memory and protocol-heavy blocks remain difficult for the distilled model; (ii) retrieval precision dropped when the corpus expanded sevenfold under an offline semantic index; (iii) several template-generated designs still fail synthesis with multiple drivers, which the linter flags pre-synthesis but does not auto-repair; (iv) the measured reflection gain is small (+1/24) and awaits the GPU ablation for a controlled estimate; and (v) English paraphrase queries require a multilingual embedding model. For laboratory use, rejecting a faulty design with an explicit error log is safer than silently accepting an incorrect one.
+
+\section{Conclusion}
+\label{sec:conclusion}
+This paper combines a deterministic Spec2RTL agent, Camunda 8 BPMN workflow orchestration, and a locally distilled, retrieval-augmented Qwen2.5-Coder model over an EDA-verified Verilog database to turn Vietnamese or English specifications into simulated, synthesizable Verilog-2001 and complete Quartus II projects. Together, the contract parser with domain guards, hybrid retrieval over 4,178 designs, enhanced linting (including multi-driver detection), boundary-diversified and golden testbenches, evidence-driven reflection, strict port audits, and flywheel harvesting achieved a 70.8\% final pass rate on the 26-task benchmark (with both guards rejecting properly), a BM25 MRR@3 of 0.536 on the enlarged 5,815-sample corpus, and measured FPGA utilization on representative blocks. The pipeline also rejects out-of-scope and oversized requests with explicit reasons and prevents unverified candidates from being promoted silently. Next steps include completing the four-configuration GPU ablation under golden testbenches, replacing the offline LSA branch with multilingual embeddings, fixing multi-driver template defects in the generator, adding SystemVerilog assertions for FSM safety verification, and expanding golden-reference datasets with parameterized Vietnamese specifications.
+
+\section*{ACKNOWLEDGMENT}
+\label{sec:ack}
+The authors thank the maintainers of VerilogEval, RTLLM, VeriPrefer, VerilogDB, Spec2RTL-Agent, CorrectHDL, and VeriSegue for their open datasets, benchmarks, and codebases, and the laboratory staff for access to Quartus II and ModelSim-Altera toolchains. Source code, datasets, and the evaluation harness will be released upon publication.
+
+\textit{Disclosure of Generative AI Usage.} In accordance with MCSoC 2027 guidelines, the authors disclose that generative AI tools were used as follows: (i) Google Gemini generated offline teacher distillation samples (Section~\ref{sec:arch_gen}) and Qwen2.5-Coder is the local student model evaluated in this study; (ii) an AI image-generation model (Nano Banana) produced the initial draft of the system architecture diagram in Fig.~\ref{fig:arch}, which was reviewed and verified by the authors against the actual pipeline; and (iii) an LLM writing assistant helped edit English prose for clarity, adjust LaTeX formatting, and verify bibliographic metadata against arXiv and IEEE records. No AI tool is listed as an author. All experimental numbers, code, figures, references, and claims were verified by the authors, who take full responsibility for the manuscript.
+
+\begin{thebibliography}{00}
+\bibitem{b1} \textit{IEEE Standard for Verilog Hardware Description Language}, IEEE Std. 1364-2005, IEEE, 2005. [Online]. Available: \url{https://ieeexplore.ieee.org/document/1620780}
+\bibitem{b2} M. Liu, N. Pinckney, B. Khailany, and H. Ren, ``VerilogEval: Evaluating large language models for Verilog code generation,'' in \textit{Proc. IEEE/ACM Int. Conf. Comput.-Aided Design (ICCAD)}, San Francisco, CA, USA, 2023, pp. 1--8. [Online]. Available: \url{https://arxiv.org/abs/2309.07544}
+\bibitem{b3} Y. Lu, S. Liu, Q. Zhang, and Z. Xie, ``RTLLM: An open-source benchmark for design RTL generation with large language model,'' in \textit{Proc. Asia South Pacific Design Automation Conf. (ASP-DAC)}, Incheon, Korea, 2024, pp. 434--440. [Online]. Available: \url{https://arxiv.org/abs/2308.05345}
+\bibitem{b4} Z. Yu, M. Liu, M. Zimmer, Y. C. Lin, Y. Liu, and H. Ren, ``Spec2RTL-Agent: Automated hardware code generation from complex specifications using LLM agent systems,'' 2025, arXiv:2506.13905. [Online]. Available: \url{https://arxiv.org/abs/2506.13905}
+\bibitem{b5} K. Xu, G. L. Zhang, U. Schlichtmann, and B. Li, ``CorrectHDL: Agentic HDL design with LLMs leveraging high-level synthesis as reference,'' 2025, arXiv:2511.16395. [Online]. Available: \url{https://arxiv.org/abs/2511.16395}
+\bibitem{b6} Y. He, H. Shen, P. Chen, S. Li, and H. Li, ``VeriSegue: Local RL and cloud LLM collaborative verification across RISC-V processors and AI accelerators,'' 2026, arXiv:2611.38811v1 (retitled \textit{AirLock} in v2). [Online]. Available: \url{https://arxiv.org/abs/2611.38811}
+\bibitem{b7} Z. Zhao et al., ``Evidence-driven LLM agent for C-to-synthesizable-C conversion and verification,'' 2026, arXiv:2606.28409. [Online]. Available: \url{https://arxiv.org/abs/2606.28409}
+\bibitem{b8} N. Wang et al., ``Insights from verification: Training a Verilog generation LLM with reinforcement learning with testbench feedback,'' 2025, arXiv:2504.15804. [Online]. Available: \url{https://arxiv.org/abs/2504.15804}
+\bibitem{b9} P. E. Calzada et al., ``VerilogDB: The largest, highest-quality dataset with a preprocessing framework for LLM-based RTL generation,'' 2025, arXiv:2507.13369. [Online]. Available: \url{https://arxiv.org/abs/2507.13369}
+\bibitem{b10} B. Hui et al. (Qwen Team), ``Qwen2.5-Coder technical report,'' 2024, arXiv:2409.12186. [Online]. Available: \url{https://arxiv.org/abs/2409.12186}
+\bibitem{b11} E. J. Hu et al., ``LoRA: Low-rank adaptation of large language models,'' in \textit{Proc. Int. Conf. Learn. Representations (ICLR)}, 2022. [Online]. Available: \url{https://arxiv.org/abs/2106.09685}
+\bibitem{b12} P. Lewis et al., ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' in \textit{Adv. Neural Inf. Process. Syst.}, vol. 33, 2020. [Online]. Available: \url{https://arxiv.org/abs/2005.11401}
+\bibitem{b13} Altera Corporation, \textit{Quartus II Handbook}, version 13.0, San Jose, CA, USA, 2013. [Online]. Available: \url{https://www.intel.com/content/www/us/en/docs/programmable/683082/13-0/quartus-ii-handbook.html}
+\end{thebibliography}
+
+\end{document}

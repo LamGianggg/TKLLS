@@ -286,6 +286,22 @@ class SpecAnalyzer:
             return "PWM"
         if any(TuKhoa in VanBan for TuKhoa in ["fifo", "queue", "hang doi", "buffer"]):
             return "FIFO"
+        if any(TuKhoa in VanBan for TuKhoa in ["dual port ram", "dual-port ram", "dual_port_ram", "dp_ram", "simple_dp_ram", "bo nho ram", "bram", "sram"]):
+            return "RAM"
+
+        # Phân loại đa phép toán (Multi-Op / Composite Arithmetic) TRƯỚC khi kiểm tra từng phép đơn lẻ
+        # Tránh trường hợp "vừa cộng vừa nhân" bị MULTIPLIER nuốt mất phép cộng
+        PhepToan = set()
+        if re.search(r"\b(?:multiplier|multiply|mul|mach\s+nhan|bo\s+nhan|phep\s+nhan|vua\s+nhan|va\s+nhan|nhan\s+\d+\s*bit|multi_)\b", VanBan):
+            PhepToan.add("MUL")
+        if re.search(r"\b(?:adder|add|mach\s+cong|bo\s+cong|phep\s+cong|vua\s+cong|va\s+cong|cong\s+\d+\s*bit|full\s+adder|half\s+adder)\b", VanBan):
+            PhepToan.add("ADD")
+        if re.search(r"\b(?:subtractor|sub|tru\s+\d+\s*bit|mach\s+tru|bo\s+tru|phep\s+tru|vua\s+tru|va\s+tru)\b", VanBan):
+            PhepToan.add("SUB")
+        if re.search(r"\b(?:comparator|compare|so\s+sanh|bo\s+so\s+sanh|mach\s+so\s+sanh)\b", VanBan):
+            PhepToan.add("CMP")
+        if len(PhepToan) >= 2:
+            return "ALU"
 
         # Phân loại các khối số học, đếm và logic tuần tự/tổ hợp cơ bản
         if any(TuKhoa in VanBan for TuKhoa in ["multiplier", "nhan 4 bit", "nhan 8 bit", "nhan 16 bit", "mach nhan", "bo nhan", "multi_"]):
@@ -315,11 +331,56 @@ class SpecAnalyzer:
 
         return "CUSTOM_LOGIC"
 
+    def extract_parameters(self):
+        """
+        Trích xuất các tham số Verilog-2001 (DATA_WIDTH, DEPTH, ADDR_WIDTH, ...) từ đặc tả hoặc header `module #(...)`.
+
+        Output:
+            dict[str, int]: Bản đồ tên tham số (viết hoa) sang giá trị nguyên.
+        """
+        params = {}
+        for m in re.finditer(r"\b(?:parameter|localparam)\s+(?:integer\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\d+)\b", self.content):
+            params[m.group(1).upper()] = int(m.group(2))
+        for key in ("DATA_WIDTH", "DEPTH", "ADDR_WIDTH"):
+            if key not in params:
+                m = re.search(rf"\b{key}\s*[:=]\s*(\d+)\b", self.content, re.I)
+                if m:
+                    params[key] = int(m.group(1))
+        if "DEPTH" in params and "ADDR_WIDTH" not in params and params["DEPTH"] >= 2:
+            params["ADDR_WIDTH"] = (params["DEPTH"] - 1).bit_length()
+        return params
+
+    def _resolve_width_expr(self, expr, params=None):
+        """Tính độ rộng bit từ chuỗi như `[7:0]`, `[DATA_WIDTH-1:0]`, `[$clog2(DEPTH)-1:0]`, hoặc `8 bit`."""
+        p = params if params is not None else self.extract_parameters()
+        s = str(expr).strip()
+        m_num = re.search(r"\[\s*(\d+)\s*:\s*(\d+)\s*\]", s)
+        if m_num:
+            return abs(int(m_num.group(1)) - int(m_num.group(2))) + 1
+        m_param = re.search(r"\[\s*\$?clog2\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*-\s*1\s*:\s*0\s*\]", s, re.I)
+        if m_param:
+            pname = m_param.group(1).upper()
+            val = p.get(pname, 8 if pname == "DEPTH" else 8)
+            return max(1, (val - 1).bit_length())
+        m_sym = re.search(r"\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:-\s*(\d+))?\s*:\s*(\d+)\s*\]", s)
+        if m_sym:
+            pname = m_sym.group(1).upper()
+            default_val = 8 if pname == "DATA_WIDTH" else (3 if pname == "ADDR_WIDTH" else (8 if pname == "DEPTH" else 1))
+            base = p.get(pname, default_val)
+            msb = base - int(m_sym.group(2) or 0)
+            lsb = int(m_sym.group(3))
+            return max(1, abs(msb - lsb) + 1)
+        m_bit = re.search(r"(\d+)\s*(?:bit|b)?", s.lower())
+        if m_bit:
+            return int(m_bit.group(1))
+        return 1
+
     def extract_ports(self):
         """
         Trích xuất danh sách cổng tín hiệu I/O từ đặc tả qua kiến trúc 3 tầng (từ có cấu trúc đến tự do).
 
         Các tầng xử lý:
+            - Tầng 0: Header Verilog-2001 `module <name> #(...) (<ports>)` nếu có khai báo trực tiếp.
             - Tầng 1: Bảng Markdown 4 cột (`| Tên | Hướng | Độ rộng | Mô tả |`).
             - Tầng 2: Danh sách gạch đầu dòng / đánh số có theo dõi ngữ cảnh phân mục Input/Output.
             - Tầng 3: Fallback từ đoạn văn xuôi khi cả Tầng 1 và Tầng 2 đều không tìm thấy cổng.
@@ -329,6 +390,7 @@ class SpecAnalyzer:
         """
         DanhSachCong = []
         DaGap = set()  # Lưu tên cổng đã thu thập (lowercase) để chống trùng lặp giữa các tầng
+        params = self.extract_parameters()
 
         # Danh sách từ tiêu đề/từ nối dễ bị bắt nhầm thành tên cổng tín hiệu
         TuKhoaLoaiTruCong = {
@@ -338,20 +400,48 @@ class SpecAnalyzer:
             "wire", "reg", "logic", "ra", "vao"
         }
 
+        # --- TẦNG 0: Trích xuất trực tiếp từ header Verilog-2001 ANSI (hỗ trợ #parameter DATA_WIDTH/DEPTH/ADDR_WIDTH) ---
+        m_hdr = re.search(
+            r"\bmodule\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:#\s*\((.*?)\)\s*)?\((.*?)\)\s*;",
+            self.content,
+            re.S,
+        )
+        if m_hdr:
+            param_block, port_block = m_hdr.group(1) or "", m_hdr.group(2) or ""
+            for mp in re.finditer(r"\b(?:parameter|localparam)\s+(?:integer\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\d+)\b", param_block):
+                params[mp.group(1).upper()] = int(mp.group(2))
+            if "DEPTH" in params and "ADDR_WIDTH" not in params and params["DEPTH"] >= 2:
+                params["ADDR_WIDTH"] = (params["DEPTH"] - 1).bit_length()
+            for raw_item in port_block.split(","):
+                item = re.sub(r"//.*", "", raw_item).strip()
+                m_port = re.match(
+                    r"^(input|output|inout)\s+(?:(?:wire|reg|logic)\s+)?(\[[^\]]+\]\s*)?([A-Za-z_][A-Za-z0-9_]*)$",
+                    item,
+                )
+                if not m_port:
+                    continue
+                huong, width_tok, ten = m_port.groups()
+                ten_sach = ten.strip()
+                if ten_sach.lower() in DaGap or ten_sach.lower() in TuKhoaLoaiTruCong:
+                    continue
+                do_rong = self._resolve_width_expr(width_tok, params) if width_tok else 1
+                DanhSachCong.append({
+                    "name": ten_sach,
+                    "direction": huong.lower(),
+                    "width": do_rong,
+                    "is_clk": any(TuKhoa in ten_sach.lower() for TuKhoa in ["clk", "clock"]),
+                    "is_rst": any(TuKhoa in ten_sach.lower() for TuKhoa in ["rst", "clr", "reset", "clear"]),
+                    "desc": "Trích xuất từ header Verilog-2001",
+                })
+                DaGap.add(ten_sach.lower())
+
         # --- TẦNG 1: Trích xuất từ bảng Markdown (hỗ trợ cả tiếng Việt 'Đầu vào', 'Đầu ra' có dấu) ---
         MauBang = r"\|\s*`?\*?\*?([A-Za-z0-9_]+)\*?\*?`?\s*\|\s*([^\|]+)\|\s*([^\|]+)\|\s*([^\|]+)\|"
         for KhopBang in re.finditer(MauBang, self.content):
             Ten, Huong, ChuoiRong, MoTa = KhopBang.groups()
             TenSach = Ten.strip()
-            if TenSach.lower() not in TuKhoaLoaiTruCong and not TenSach.isdigit():
-                DoRong = 1
-                # Phân tích độ rộng bus dạng [MSB:LSB] hoặc dạng 'N bit'
-                KhopBus = re.search(r"\[\s*(\d+)\s*:\s*(\d+)\s*\]", ChuoiRong)
-                KhopBit = re.search(r"(\d+)\s*(?:bit|b)?", ChuoiRong.lower())
-                if KhopBus:
-                    DoRong = abs(int(KhopBus.group(1)) - int(KhopBus.group(2))) + 1
-                elif KhopBit:
-                    DoRong = int(KhopBit.group(1))
+            if TenSach.lower() not in TuKhoaLoaiTruCong and not TenSach.isdigit() and TenSach.lower() not in DaGap:
+                DoRong = self._resolve_width_expr(ChuoiRong, params)
 
                 HuongSach = remove_vietnamese_accents(Huong.strip().lower())
                 HuongChuan = "output" if any(TuKhoa in HuongSach for TuKhoa in ["out", "ra", "output", "dau ra", "ngo ra"]) else "input"
@@ -409,19 +499,19 @@ class SpecAnalyzer:
             if KhopHuong:
                 HuongRoRang = "output" if any(TuKhoa in KhopHuong.group(1) for TuKhoa in ["out", "ra"]) else "input"
 
-            # Thử 4 mẫu khai báo cổng phổ biến: [MSB:LSB] name, name [MSB:LSB], name (N bit), name: mô tả
-            Khop1 = re.search(r"(?:(?:wire|reg)\s+)?\[\s*(\d+)\s*:\s*(\d+)\s*\]\s*([A-Za-z0-9_]+)\s*[:\-\s](.*)", MucTieu)
-            Khop2 = re.search(r"([A-Za-z0-9_]+)\s*\[\s*(\d+)\s*:\s*(\d+)\s*\]\s*[:\-\s](.*)", MucTieu)
+            # Thử 4 mẫu khai báo cổng phổ biến: [MSB:LSB] name (hỗ trợ parameter), name [MSB:LSB], name (N bit), name: mô tả
+            Khop1 = re.search(r"(?:(?:wire|reg|logic)\s+)?(\[[^\]]+\])\s*([A-Za-z0-9_]+)\s*[:\-\s](.*)", MucTieu)
+            Khop2 = re.search(r"([A-Za-z0-9_]+)\s*(\[[^\]]+\])\s*[:\-\s](.*)", MucTieu)
             Khop3 = re.search(r"([A-Za-z0-9_]+)\s*\(\s*(\d+)\s*(?:bit|b)?\s*\)\s*[:\-\s](.*)", MucTieu)
             Khop4 = re.search(r"([A-Za-z0-9_]+)\s*[:\-]\s*(.*)", MucTieu)
 
             TenCong, DoRong, MoTaCong = None, 1, ""
             if Khop1:
-                Msb, Lsb, TenCong, MoTaCong = Khop1.groups()
-                DoRong = abs(int(Msb) - int(Lsb)) + 1
+                WidthTok, TenCong, MoTaCong = Khop1.groups()
+                DoRong = self._resolve_width_expr(WidthTok, params)
             elif Khop2:
-                TenCong, Msb, Lsb, MoTaCong = Khop2.groups()
-                DoRong = abs(int(Msb) - int(Lsb)) + 1
+                TenCong, WidthTok, MoTaCong = Khop2.groups()
+                DoRong = self._resolve_width_expr(WidthTok, params)
             elif Khop3:
                 TenCong, DoRongBit, MoTaCong = Khop3.groups()
                 DoRong = int(DoRongBit)

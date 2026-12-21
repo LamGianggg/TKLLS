@@ -869,13 +869,22 @@
             simBadge.textContent = `FAIL / CHECK LOG`;
           }
 
+          const canDownload = Boolean(job.passed) && job.status !== "error" && job.status !== "rejected";
+          const dlSvg = document.getElementById("dlSvg");
+          const dlAll = document.getElementById("dlAll");
+          const dlV = document.getElementById("dlVerilog");
+          const dlBdf = document.getElementById("dlBdf");
+          const dlVcd = document.getElementById("dlVcd");
+          [dlSvg, dlAll, dlV, dlBdf, dlVcd].forEach((el) => { if (el) el.classList.add("hidden"); });
+
           if (job.logic_svg) {
             document.getElementById("diagram_svg").innerHTML = job.logic_svg;
             svgScale = 1.0;
             fitSvgToContainer("svg");
-            const dlSvg = document.getElementById("dlSvg");
-            dlSvg.href = `/api/download/${currentJobId}/svg`;
-            dlSvg.classList.remove("hidden");
+            if (canDownload) {
+              dlSvg.href = `/api/download/${currentJobId}/svg`;
+              dlSvg.classList.remove("hidden");
+            }
           } else {
             document.getElementById("diagram_svg").innerHTML =
               `<span class="text-amber-700 text-sm p-4">${escapeHtml(job.logic_svg_error || "Không tạo được SVG Yosys.")}</span>`;
@@ -888,22 +897,18 @@
           lastWaveformData = job.waveform_data || null;
           renderWaveform(lastWaveformData);
 
-          if (job.verilog_code) {
-            const dlAll = document.getElementById("dlAll");
-          dlAll.href = `/api/download/${currentJobId}/all`;
-          dlAll.classList.remove("hidden");
+          if (canDownload && job.verilog_code) {
+            dlAll.href = `/api/download/${currentJobId}/all`;
+            dlAll.classList.remove("hidden");
 
-          const dlV = document.getElementById("dlVerilog");
             dlV.href = `/api/download/${currentJobId}/verilog`;
             dlV.classList.remove("hidden");
           }
-          if (job.bdf_path) {
-            const dlBdf = document.getElementById("dlBdf");
+          if (canDownload && job.bdf_path) {
             dlBdf.href = `/api/download/${currentJobId}/bdf`;
             dlBdf.classList.remove("hidden");
           }
-          if (job.vcd_path) {
-            const dlVcd = document.getElementById("dlVcd");
+          if (canDownload && job.vcd_path) {
             dlVcd.href = `/api/download/${currentJobId}/vcd`;
             dlVcd.classList.remove("hidden");
           }

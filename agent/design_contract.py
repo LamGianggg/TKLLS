@@ -879,6 +879,64 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             )
             return True
 
+    # 7b. Synchronous Simple Dual-Port RAM (wr_en, wr_addr, rd_addr, din, [rd_en] -> dout)
+    if re.search(r"\bram\b|dual[- _]?port|bo nho|sram|bram", norm_text) and not re.search(r"\bfifo\b|hang doi", norm_text):
+        non_rst_in = [p for p in drives if p != any_rst]
+        wr_en_cands = [p for p in non_rst_in if inputs.get(p) == 1 and re.fullmatch(r"wr_en|we|write_en|we_a|en_w", p, re.I)]
+        rd_en_cands = [p for p in non_rst_in if inputs.get(p) == 1 and re.fullmatch(r"rd_en|re|read_en|en_r", p, re.I)]
+        wr_addr_cands = [p for p in non_rst_in if re.fullmatch(r"wr_addr|waddr|addr_a", p, re.I)]
+        rd_addr_cands = [p for p in non_rst_in if re.fullmatch(r"rd_addr|raddr|addr_b", p, re.I)]
+        din_cands = [p for p in non_rst_in if inputs.get(p, 0) >= 2 and re.fullmatch(r"din|data_in|wdata|din_a", p, re.I)]
+        dout_cands = [p for p in outputs if outputs.get(p, 0) >= 2 and re.fullmatch(r"dout|data_out|rdata|dout_b|q", p, re.I)]
+        if (
+            len(wr_en_cands) == 1
+            and len(wr_addr_cands) == 1
+            and len(rd_addr_cands) == 1
+            and len(din_cands) == 1
+            and len(dout_cands) == 1
+            and len(outputs) == 1
+            and inputs[din_cands[0]] == outputs[dout_cands[0]]
+            and inputs[wr_addr_cands[0]] == inputs[rd_addr_cands[0]]
+            and len(rd_en_cands) <= 1
+            and len(non_rst_in) == (4 + len(rd_en_cands))
+        ):
+            we_p = wr_en_cands[0]
+            re_p = rd_en_cands[0] if rd_en_cands else None
+            wa_p, ra_p = wr_addr_cands[0], rd_addr_cands[0]
+            di_p, do_p = din_cands[0], dout_cands[0]
+            dw, aw = inputs[di_p], inputs[wa_p]
+            mask_d = (1 << dw) - 1
+            a1, a2 = 1 & ((1 << aw) - 1), 2 & ((1 << aw) - 1)
+            v1 = (0xA5 & mask_d) or 1
+            v2 = (0x3C & mask_d) or min(2, mask_d)
+
+            def _mk_in(we_v, wa_v, ra_v, di_v, re_v=0, rst_v=None):
+                d = {we_p: we_v, wa_p: wa_v, ra_p: ra_v, di_p: di_v}
+                if re_p:
+                    d[re_p] = re_v
+                if any_rst and rst_v is not None:
+                    d[any_rst] = rst_v
+                return d
+
+            if needs_cases:
+                rebuilt = [
+                    {"in": _mk_in(1, a1, a1, v1, 0, rst_idle), "out": {do_p: 0}},
+                    {"in": _mk_in(1, a2, a1, v2, 1, rst_idle), "out": {do_p: v1}},
+                    {"in": _mk_in(0, a2, a2, 0, 1, rst_idle), "out": {do_p: v2}},
+                    {"in": _mk_in(0, a1, a1, 0, 1, rst_idle), "out": {do_p: v1}},
+                ]
+                if any_rst:
+                    rebuilt.insert(0, {"in": _mk_in(0, 0, 0, 0, 0, rst_active), "out": {do_p: 0}})
+                c["cases"] = rebuilt
+                c["verification_mode"] = "smoke_vectors"
+                c["behavior"] = (
+                    f"Bộ nhớ Dual-Port RAM đồng bộ {1 << aw}x{dw}-bit tại cạnh {c['clock']['edge']} {clk_name}: "
+                    f"sử dụng MỘT khối always duy nhất để ghi mem[{wa_p}] <= {di_p} khi {we_p}=1 (tránh lỗi Quartus 10028); "
+                    f"đọc đồng bộ {do_p} <= mem[{ra_p}]"
+                    + (f" khi {re_p}=1." if re_p else ".")
+                )
+                return True
+
     # 8. 1-Way Traffic Light FSM (clk, rst -> xanh/green, vang/yellow, do/red)
     if (
         any_rst in drives

@@ -865,12 +865,31 @@ endmodule
 
         return self._finalize_tb(TenModule, decls_str, conns_str, clk_p["name"], extra_decls, "", "\n".join(lines), "AUTONOMOUS COUNTER VERIFICATION")
 
+    @staticmethod
+    def _detect_mem_read_latency(rtl_code, dout_name, spec_text=""):
+        """Detect 0-cycle combinational/FWFT read vs 1-cycle registered read from RTL/spec."""
+        code = re.sub(r"//.*", "", rtl_code or "")
+        code = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
+        spec_low = (spec_text or "").lower()
+        if dout_name and code:
+            esc = re.escape(dout_name)
+            if re.search(rf"\bassign\s+{esc}\s*=", code):
+                return 0
+            if re.search(rf"\b{esc}\s*<=", code):
+                return 1
+            if re.search(r"always\s*@\s*\(\s*\*\s*\)[\s\S]*?\b" + esc + r"\s*=", code):
+                return 0
+        if any(k in spec_low for k in ["fwft", "first word fall", "0-cycle", "combinational read", "zero-cycle"]):
+            return 0
+        return 1
+
     def generate_fifo_tb(self, TenModule="fifo_buffer", DuongDanRtl=None, spec_text=None, rtl_path=None):
         """
         [Họ 70% - FIFO] Sinh testbench tự kiểm tra cho hàng đợi FIFO đồng bộ với 5 vùng biên VeriSegue:
-        kiểm tra `empty=1, full=0` sau reset (`zero_min`), nạp đa dạng payload qua 5 miền biên (`interior`,
-        `mode_contrast`, `upper_max`, `signed_edge`), thử ghi tràn (overflow), đọc kiểm tra thứ tự FIFO
-        và thử đọc rỗng (underflow).
+        hỗ trợ tường minh độ trễ đọc 0-cycle (combinational/FWFT) vs 1-cycle (registered read),
+        kiểm tra `empty=1, full=0` sau reset (`zero_min`), nạp đa dạng payload qua 5 miền biên,
+        ghi tràn khi đầy (full-write), đọc/ghi đồng thời (simultaneous read/write), đọc kiểm tra
+        thứ tự FIFO và đọc rỗng (empty-read).
         """
         TepRtl = rtl_path if rtl_path is not None else DuongDanRtl
         mod_rtl, ports = self._parse_rtl_ports(TepRtl)
@@ -878,6 +897,11 @@ endmodule
             TenModule = mod_rtl
         if not ports:
             return self.generate_generic_tb(TepRtl, TenModule)
+
+        rtl_raw = ""
+        if TepRtl and os.path.exists(TepRtl):
+            with open(TepRtl, "r", encoding="utf-8", errors="replace") as f:
+                rtl_raw = f.read()
 
         clk_p = self._find_port(ports, "input", ["clk", "clock"])
         wr_p = self._find_port(ports, "input", ["wr_en", "write_en", "wr", "push", "wren"])
@@ -890,6 +914,9 @@ endmodule
         if not (clk_p and wr_p and rd_p and din_p and dout_p and full_p and empty_p):
             return self.generate_generic_tb(TepRtl, TenModule)
 
+        rd_latency = self._detect_mem_read_latency(rtl_raw, dout_p["name"], spec_text)
+        latency_label = "0-cycle combinational (FWFT)" if rd_latency == 0 else "1-cycle registered read"
+
         decls_str, conns_str = self._build_decls_and_conns(ports)
         reset_seq = self._build_reset_sequence(ports)
         w = din_p["width"]
@@ -900,6 +927,7 @@ endmodule
         v_contrast = self._format_verilog_literal(w, self._boundary_value(w, "mode_contrast"))
         v_max = self._format_verilog_literal(w, self._boundary_value(w, "upper_max"))
         v_edge = self._format_verilog_literal(w, self._boundary_value(w, "signed_edge"))
+        v_simul = self._format_verilog_literal(w, self._boundary_value(w, "mode_contrast", variant=1))
 
         extra_decls = "\n".join([
             f"    reg [{w-1}:0] expected_q [0:63];",
@@ -909,7 +937,28 @@ endmodule
             "    integer data_err;",
         ])
 
+        if rd_latency == 0:
+            rd_loop_body = [
+                f"            {rd_p['name']} = 1'b1;",
+                "            #1;",
+                f"            if ({dout_p['name']} !== expected_q[rd_idx]) begin",
+                "                data_err = data_err + 1;",
+                f"                $display(\"  [FAIL] FIFO [0-cycle] idx %0d: expected %0h, got %0h\", rd_idx, expected_q[rd_idx], {dout_p['name']});",
+                "            end",
+                f"            @(posedge {clk_p['name']}); #1;",
+            ]
+        else:
+            rd_loop_body = [
+                f"            {rd_p['name']} = 1'b1;",
+                f"            @(posedge {clk_p['name']}); #1;",
+                f"            if ({dout_p['name']} !== expected_q[rd_idx]) begin",
+                "                data_err = data_err + 1;",
+                f"                $display(\"  [FAIL] FIFO [1-cycle] idx %0d: expected %0h, got %0h\", rd_idx, expected_q[rd_idx], {dout_p['name']});",
+                "            end",
+            ]
+
         lines = [
+            f"        // Read Latency Mode: {latency_label}",
             reset_seq,
             f"        boundary_vec[0] = {v_zero};",
             f"        boundary_vec[1] = {v_inter};",
@@ -945,42 +994,54 @@ endmodule
             self._boundary_comment("mode_contrast", "Idle hold wr_en=0, rd_en=0 preserves flags"),
             f"        @(posedge {clk_p['name']}); #1;",
             self._emit_assert(f"{empty_p['name']} === 1'b0", "Idle hold kept non-empty FIFO state", "FIFO lost data during idle hold"),
-            self._boundary_comment("upper_max", "Full saturation & overflow write protection"),
+            self._boundary_comment("upper_max", "Full saturation & full-write (overflow) protection"),
             f"        if ({full_p['name']} === 1'b1) begin",
             self._emit_assert(f"{full_p['name']} === 1'b1 && {empty_p['name']} === 1'b0", "FIFO full flag asserted at capacity", "Invalid flags at full", indent="            "),
-            "            // Attempt overflow write while full",
+            "            // Boundary Check: Full-write (overflow write while full)",
             f"            {wr_p['name']} = 1'b1;",
             f"            {din_p['name']} = {w}'h55 & {mask};",
             f"            @(posedge {clk_p['name']}); #1;",
             f"            {wr_p['name']} = 1'b0;",
-            self._emit_assert(f"{full_p['name']} === 1'b1", "Overflow write safely ignored when full", "full flag corrupted on overflow", indent="            "),
+            self._emit_assert(f"{full_p['name']} === 1'b1", "Full-write overflow safely ignored when full", "full flag corrupted on full-write overflow", indent="            "),
             "        end",
-            "        // Phase 2: Read back all entries and verify strict FIFO ordering",
+            f"        // Phase 2: Read back all entries ({latency_label}) and verify strict FIFO ordering",
             "        data_err = 0;",
             "        for (rd_idx = 0; rd_idx < wr_cnt; rd_idx = rd_idx + 1) begin",
-            f"            {rd_p['name']} = 1'b1;",
-            f"            @(posedge {clk_p['name']}); #1;",
-            f"            if ({dout_p['name']} !== expected_q[rd_idx]) begin",
-            "                data_err = data_err + 1;",
-            f"                $display(\"  [FAIL] FIFO idx %0d: expected %0h, got %0h\", rd_idx, expected_q[rd_idx], {dout_p['name']});",
-            "            end",
+            *rd_loop_body,
             "        end",
             f"        {rd_p['name']} = 1'b0;",
             "        #1;",
-            self._emit_assert("data_err == 0", "All FIFO read payloads matched write order", "FIFO data order / integrity mismatch"),
+            self._emit_assert("data_err == 0", f"All FIFO read payloads matched write order ({latency_label})", "FIFO data order / integrity mismatch"),
             self._emit_assert(
                 f"{empty_p['name']} === 1'b1 && {full_p['name']} === 1'b0",
                 "Post-drain FIFO flags valid (empty=1, full=0)",
                 "FIFO not empty after draining all written entries",
             ),
-            self._boundary_comment("signed_edge", "Underflow read protection while empty"),
+            self._boundary_comment("signed_edge", "Empty-read (underflow) protection while empty"),
+            "        // Boundary Check: Empty-read (underflow read while empty)",
             f"        {rd_p['name']} = 1'b1;",
             f"        @(posedge {clk_p['name']}); #1;",
             f"        {rd_p['name']} = 1'b0;",
             self._emit_assert(
                 f"{empty_p['name']} === 1'b1 && {full_p['name']} === 1'b0",
-                "Underflow read safely ignored when empty",
-                "FIFO flags corrupted on underflow read",
+                "Empty-read underflow safely ignored when empty",
+                "FIFO flags corrupted on empty-read underflow",
+            ),
+            "        // Boundary Check: Simultaneous read/write when neither full nor empty",
+            f"        {wr_p['name']} = 1'b1;",
+            f"        {rd_p['name']} = 1'b0;",
+            f"        {din_p['name']} = {v_inter};",
+            f"        @(posedge {clk_p['name']}); #1;",
+            f"        {wr_p['name']} = 1'b1;",
+            f"        {rd_p['name']} = 1'b1;",
+            f"        {din_p['name']} = {v_simul};",
+            f"        @(posedge {clk_p['name']}); #1;",
+            f"        {wr_p['name']} = 1'b0;",
+            f"        {rd_p['name']} = 1'b0;",
+            self._emit_assert(
+                f"{empty_p['name']} === 1'b0 && {full_p['name']} === 1'b0",
+                "Simultaneous read/write preserved non-empty, non-full state",
+                "FIFO flags invalid after simultaneous read/write",
             ),
         ]
 

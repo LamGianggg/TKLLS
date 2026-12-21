@@ -298966,5 +298966,270 @@
    "flywheel",
    "sequential"
   ]
+ },
+ {
+  "id": "ref_sync_fifo_count",
+  "name": "sync_fifo_count",
+  "module_name": "sync_fifo_count",
+  "source": "Curated Verilog-2001 Memory Reference",
+  "category": "Memory",
+  "spec": "Parameterized synchronous FIFO using an explicit occupancy counter (count) to generate full and empty flags. Supports simultaneous read and write when not full/empty.",
+  "ports": [
+   {
+    "name": "clk",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "rst_n",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "wr_en",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "rd_en",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "din",
+    "direction": "input",
+    "width": 8,
+    "range": "[DATA_WIDTH-1:0]"
+   },
+   {
+    "name": "dout",
+    "direction": "output",
+    "width": 8,
+    "range": "[DATA_WIDTH-1:0]"
+   },
+   {
+    "name": "full",
+    "direction": "output",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "empty",
+    "direction": "output",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "count",
+    "direction": "output",
+    "width": 5,
+    "range": "[ADDR_WIDTH:0]"
+   }
+  ],
+  "golden_rtl": "module sync_fifo_count #(\n    parameter DATA_WIDTH = 8,\n    parameter DEPTH = 16,\n    parameter ADDR_WIDTH = 4\n)(\n    input  wire                  clk,\n    input  wire                  rst_n,\n    input  wire                  wr_en,\n    input  wire                  rd_en,\n    input  wire [DATA_WIDTH-1:0] din,\n    output reg  [DATA_WIDTH-1:0] dout,\n    output wire                  full,\n    output wire                  empty,\n    output reg  [ADDR_WIDTH:0]   count\n);\n\n    reg [DATA_WIDTH-1:0] mem [0:DEPTH-1];\n    reg [ADDR_WIDTH-1:0] wr_ptr;\n    reg [ADDR_WIDTH-1:0] rd_ptr;\n\n    assign full  = (count == DEPTH);\n    assign empty = (count == 0);\n\n    always @(posedge clk or negedge rst_n) begin\n        if (!rst_n) begin\n            wr_ptr <= {ADDR_WIDTH{1'b0}};\n            rd_ptr <= {ADDR_WIDTH{1'b0}};\n            dout   <= {DATA_WIDTH{1'b0}};\n            count  <= {(ADDR_WIDTH+1){1'b0}};\n        end else begin\n            case ({wr_en && !full, rd_en && !empty})\n                2'b10: begin\n                    mem[wr_ptr] <= din;\n                    wr_ptr      <= (wr_ptr == DEPTH-1) ? {ADDR_WIDTH{1'b0}} : wr_ptr + 1'b1;\n                    count       <= count + 1'b1;\n                end\n                2'b01: begin\n                    dout   <= mem[rd_ptr];\n                    rd_ptr <= (rd_ptr == DEPTH-1) ? {ADDR_WIDTH{1'b0}} : rd_ptr + 1'b1;\n                    count  <= count - 1'b1;\n                end\n                2'b11: begin\n                    mem[wr_ptr] <= din;\n                    dout        <= mem[rd_ptr];\n                    wr_ptr      <= (wr_ptr == DEPTH-1) ? {ADDR_WIDTH{1'b0}} : wr_ptr + 1'b1;\n                    rd_ptr      <= (rd_ptr == DEPTH-1) ? {ADDR_WIDTH{1'b0}} : rd_ptr + 1'b1;\n                    count       <= count;\n                end\n                default: begin\n                    count <= count;\n                end\n            endcase\n        end\n    end\n\nendmodule",
+  "golden_tb": "",
+  "keywords": [
+   "memory",
+   "fifo",
+   "synchronous",
+   "count",
+   "sync_fifo",
+   "verilog-2001"
+  ],
+  "clock_edge": "posedge",
+  "code_sha256": "62bc9badec054b311ededb994f1d94207caab256ffb18789a2dbe43297bcb227",
+  "has_parameters": true,
+  "is_sequential": true,
+  "iverilog_verified": false,
+  "ppa": {
+   "source": "Reference Design",
+   "logic_elements": 0,
+   "registers": 0,
+   "pins": 26,
+   "memory_bits": 128,
+   "dsp_blocks": 0
+  },
+  "quartus_verified": false,
+  "reset_type": "async_active_low",
+  "spec_vi": "FIFO dong bo (synchronous FIFO) dung bo dem count de xac dinh co full va empty, ho tro doc/ghi dong thoi, chuan Verilog-2001 tong hop duoc."
+ },
+ {
+  "id": "ref_sync_fifo_msb",
+  "name": "sync_fifo_msb",
+  "module_name": "sync_fifo_msb",
+  "source": "Curated Verilog-2001 Memory Reference",
+  "category": "Memory",
+  "spec": "Parameterized synchronous FIFO (power-of-two depth) using extra MSB wrap-around bit on wr_ptr and rd_ptr to distinguish full from empty without an occupancy counter.",
+  "ports": [
+   {
+    "name": "clk",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "rst_n",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "wr_en",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "rd_en",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "din",
+    "direction": "input",
+    "width": 8,
+    "range": "[DATA_WIDTH-1:0]"
+   },
+   {
+    "name": "dout",
+    "direction": "output",
+    "width": 8,
+    "range": "[DATA_WIDTH-1:0]"
+   },
+   {
+    "name": "full",
+    "direction": "output",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "empty",
+    "direction": "output",
+    "width": 1,
+    "range": ""
+   }
+  ],
+  "golden_rtl": "module sync_fifo_msb #(\n    parameter DATA_WIDTH = 8,\n    parameter ADDR_WIDTH = 4\n)(\n    input  wire                  clk,\n    input  wire                  rst_n,\n    input  wire                  wr_en,\n    input  wire                  rd_en,\n    input  wire [DATA_WIDTH-1:0] din,\n    output reg  [DATA_WIDTH-1:0] dout,\n    output wire                  full,\n    output wire                  empty\n);\n\n    localparam DEPTH = (1 << ADDR_WIDTH);\n\n    reg [DATA_WIDTH-1:0] mem [0:DEPTH-1];\n    reg [ADDR_WIDTH:0]   wr_ptr;\n    reg [ADDR_WIDTH:0]   rd_ptr;\n\n    assign empty = (wr_ptr == rd_ptr);\n    assign full  = (wr_ptr[ADDR_WIDTH] != rd_ptr[ADDR_WIDTH]) &&\n                   (wr_ptr[ADDR_WIDTH-1:0] == rd_ptr[ADDR_WIDTH-1:0]);\n\n    always @(posedge clk or negedge rst_n) begin\n        if (!rst_n) begin\n            wr_ptr <= {(ADDR_WIDTH+1){1'b0}};\n            rd_ptr <= {(ADDR_WIDTH+1){1'b0}};\n            dout   <= {DATA_WIDTH{1'b0}};\n        end else begin\n            if (wr_en && !full) begin\n                mem[wr_ptr[ADDR_WIDTH-1:0]] <= din;\n                wr_ptr <= wr_ptr + 1'b1;\n            end\n            if (rd_en && !empty) begin\n                dout   <= mem[rd_ptr[ADDR_WIDTH-1:0]];\n                rd_ptr <= rd_ptr + 1'b1;\n            end\n        end\n    end\n\nendmodule",
+  "golden_tb": "",
+  "keywords": [
+   "memory",
+   "fifo",
+   "synchronous",
+   "msb",
+   "pointer",
+   "sync_fifo",
+   "verilog-2001"
+  ],
+  "clock_edge": "posedge",
+  "code_sha256": "a0d5a4fd5051bee0e703c070a7a2733527a6b634ac7eea27edd14e172af9142f",
+  "has_parameters": true,
+  "is_sequential": true,
+  "iverilog_verified": false,
+  "ppa": {
+   "source": "Reference Design",
+   "logic_elements": 0,
+   "registers": 0,
+   "pins": 21,
+   "memory_bits": 128,
+   "dsp_blocks": 0
+  },
+  "quartus_verified": false,
+  "reset_type": "async_active_low",
+  "spec_vi": "FIFO dong bo (synchronous FIFO) do sau luy thua cua 2 dung bit MSB mo rong tren wr_ptr/rd_ptr de phan biet full va empty, chuan Verilog-2001 tong hop duoc."
+ },
+ {
+  "id": "ref_dual_port_ram_single_clk",
+  "name": "dual_port_ram_single_clk",
+  "module_name": "dual_port_ram_single_clk",
+  "source": "Curated Verilog-2001 Memory Reference",
+  "category": "Memory",
+  "spec": "Parameterized single-clock true dual-port RAM using a single always @(posedge clk) block to write mem, avoiding Quartus II Error (10028) multiple constant drivers. Port A has write priority on same-address write collision.",
+  "ports": [
+   {
+    "name": "clk",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "we_a",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "addr_a",
+    "direction": "input",
+    "width": 8,
+    "range": "[ADDR_WIDTH-1:0]"
+   },
+   {
+    "name": "din_a",
+    "direction": "input",
+    "width": 8,
+    "range": "[DATA_WIDTH-1:0]"
+   },
+   {
+    "name": "dout_a",
+    "direction": "output",
+    "width": 8,
+    "range": "[DATA_WIDTH-1:0]"
+   },
+   {
+    "name": "we_b",
+    "direction": "input",
+    "width": 1,
+    "range": ""
+   },
+   {
+    "name": "addr_b",
+    "direction": "input",
+    "width": 8,
+    "range": "[ADDR_WIDTH-1:0]"
+   },
+   {
+    "name": "din_b",
+    "direction": "input",
+    "width": 8,
+    "range": "[DATA_WIDTH-1:0]"
+   },
+   {
+    "name": "dout_b",
+    "direction": "output",
+    "width": 8,
+    "range": "[DATA_WIDTH-1:0]"
+   }
+  ],
+  "golden_rtl": "module dual_port_ram_single_clk #(\n    parameter DATA_WIDTH = 8,\n    parameter ADDR_WIDTH = 8\n)(\n    input  wire                  clk,\n    input  wire                  we_a,\n    input  wire [ADDR_WIDTH-1:0] addr_a,\n    input  wire [DATA_WIDTH-1:0] din_a,\n    output reg  [DATA_WIDTH-1:0] dout_a,\n    input  wire                  we_b,\n    input  wire [ADDR_WIDTH-1:0] addr_b,\n    input  wire [DATA_WIDTH-1:0] din_b,\n    output reg  [DATA_WIDTH-1:0] dout_b\n);\n\n    localparam DEPTH = (1 << ADDR_WIDTH);\n\n    reg [DATA_WIDTH-1:0] mem [0:DEPTH-1];\n\n    // Single always block writing mem avoids Quartus II Error (10028): multiple constant drivers.\n    always @(posedge clk) begin\n        if (we_a) begin\n            mem[addr_a] <= din_a;\n            dout_a      <= din_a;\n        end else begin\n            dout_a      <= mem[addr_a];\n        end\n\n        if (we_b) begin\n            if (!(we_a && (addr_a == addr_b))) begin\n                mem[addr_b] <= din_b;\n            end\n            dout_b <= din_b;\n        end else begin\n            dout_b <= mem[addr_b];\n        end\n    end\n\nendmodule",
+  "golden_tb": "",
+  "keywords": [
+   "memory",
+   "ram",
+   "dual_port_ram",
+   "single_clock",
+   "quartus_10028",
+   "verilog-2001"
+  ],
+  "clock_edge": "posedge",
+  "code_sha256": "e4c629eb4a0913acdacaf219c56e93efc39adde923e7dcf47ef2bd64041274eb",
+  "has_parameters": true,
+  "is_sequential": true,
+  "iverilog_verified": false,
+  "ppa": {
+   "source": "Reference Design",
+   "logic_elements": 0,
+   "registers": 0,
+   "pins": 51,
+   "memory_bits": 2048,
+   "dsp_blocks": 0
+  },
+  "quartus_verified": false,
+  "reset_type": "none",
+  "spec_vi": "RAM hai cong (dual-port RAM) mot xung nhip (single-clock) dung duy nhat mot khoi always @(posedge clk) ghi mang mem de tranh loi Quartus II Error 10028, uu tien cong A khi trung dia chi ghi."
  }
 ]
