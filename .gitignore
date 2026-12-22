@@ -55,5 +55,16 @@ training/distill_checkpoint.json
 .env
 *.env
 
+# Local ablation/eval scratch on this machine (regenerable, large)
+work/pylibs/
+work/tmp/
+work/counter_check/
+work/base3b_config/
+build/
+dist/
+benchmarks/ablation_work/
+benchmarks/ablation_work_real/
+benchmarks/golden_synth_work/
+
 
 

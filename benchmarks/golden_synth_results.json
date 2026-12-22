@@ -1,0 +1,359 @@
+[
+  {
+    "task_id": "rtllm1_adder_32bit",
+    "module": "adder_32bit",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 133,
+      "combinational_functions": 133,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 97,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "rtllm1_adder_8bit",
+    "module": "adder_8bit",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 18,
+      "combinational_functions": 18,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 26,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "rtllm1_signal_generator",
+    "module": "signal_generator",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 8,
+      "combinational_functions": 8,
+      "dedicated_registers": 6,
+      "total_registers": 6,
+      "total_pins": 7,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "rtllm2_RAM",
+    "module": "RAM",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 131,
+      "combinational_functions": 59,
+      "dedicated_registers": 78,
+      "total_registers": 78,
+      "total_pins": 32,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "rtllm2_adder_pipe_64bit",
+    "module": "adder_pipe_64bit",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 325,
+      "combinational_functions": 80,
+      "dedicated_registers": 318,
+      "total_registers": 318,
+      "total_pins": 197,
+      "virtual_pins": 0,
+      "memory_bits": 48,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob001_zero",
+    "module": "zero",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 0,
+      "combinational_functions": 0,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 1,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob002_m2014_q4i",
+    "module": "m2014_q4i",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 0,
+      "combinational_functions": 0,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 1,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob003_step_one",
+    "module": "step_one",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 0,
+      "combinational_functions": 0,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 1,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob004_vector2",
+    "module": "vector2",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 0,
+      "combinational_functions": 0,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 64,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob005_notgate",
+    "module": "notgate",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 0,
+      "combinational_functions": 0,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 2,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob006_vectorr",
+    "module": "vectorr",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 0,
+      "combinational_functions": 0,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 16,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob007_wire",
+    "module": "wire_mod",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 0,
+      "combinational_functions": 0,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 2,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob008_m2014_q4h",
+    "module": "m2014_q4h",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 0,
+      "combinational_functions": 0,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 2,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob009_popcount3",
+    "module": "popcount3",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 2,
+      "combinational_functions": 2,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 5,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob010_mt2015_q4a",
+    "module": "mt2015_q4a",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 1,
+      "combinational_functions": 1,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 3,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob011_norgate",
+    "module": "norgate",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 1,
+      "combinational_functions": 1,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 3,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob012_xnorgate",
+    "module": "xnorgate",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 1,
+      "combinational_functions": 1,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 3,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob013_m2014_q4e",
+    "module": "m2014_q4e",
+    "quartus_rc": 3,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": null,
+      "combinational_functions": null,
+      "dedicated_registers": null,
+      "total_registers": null,
+      "total_pins": null,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob014_andgate",
+    "module": "andgate",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 1,
+      "combinational_functions": 1,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 3,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob016_m2014_q4j",
+    "module": "m2014_q4j",
+    "quartus_rc": 0,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": 5,
+      "combinational_functions": 5,
+      "dedicated_registers": 0,
+      "total_registers": 0,
+      "total_pins": 13,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  },
+  {
+    "task_id": "ve_Prob019_m2014_q4f",
+    "module": "m2014_q4f",
+    "quartus_rc": 3,
+    "synth": {
+      "source": "Quartus II Analysis & Synthesis",
+      "family": "Cyclone II",
+      "logic_elements": null,
+      "combinational_functions": null,
+      "dedicated_registers": null,
+      "total_registers": null,
+      "total_pins": null,
+      "virtual_pins": 0,
+      "memory_bits": 0,
+      "dsp_blocks": 0
+    }
+  }
+]

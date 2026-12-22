@@ -11,7 +11,6 @@ module tb_counter_4bit;
     reg           rst;
     reg           en;
     wire [3:0]    count;
-    wire          Behavior;
 
     integer total_tests;
     integer passed_tests;
@@ -25,8 +24,7 @@ module tb_counter_4bit;
         .clk(clk),
         .rst(rst),
         .en(en),
-        .count(count),
-        .Behavior(Behavior)
+        .count(count)
     );
 
     always #10 clk = ~clk;

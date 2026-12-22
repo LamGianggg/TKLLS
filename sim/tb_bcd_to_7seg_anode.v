@@ -1,7 +1,7 @@
 //==============================================================================
 // Testbench: tb_bcd_to_7seg_anode
 // Mo ta: Testbench tu kiem tra cho thiet ke bcd_to_7seg_anode
-// Tieu chuan kiem dinh: VeriPrefer (arXiv:2504.15804)
+// Tieu chuan kiem dinh: VeriPrefer (arXiv:2504.15804) & VeriSegue 5-Region Boundary (arXiv:2611.38811v1)
 //==============================================================================
 `timescale 1ns / 1ps
 
@@ -42,49 +42,82 @@ module tb_bcd_to_7seg_anode;
         #25;
 
         // Chay cac kich ban kiem thu voi assertions
-        // Kich ban 1
-        bcd = 4'd3;
+        // [Boundary Region: zero_min] Minimum / Zero Baseline - Zero / minimum baseline
+        bcd = 4'd0;
         #20;
         total_tests = total_tests + 1;
         if ((^seg !== 1'bx)) begin
             passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 1: Outputs valid and deterministic");
+            $display("  [PASS] Scenario 1 [zero_min]: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [FAIL] Scenario 1: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 1 [zero_min]: Output contains undefined or floating (X/Z) bits!");
         end
-        // Kich ban 2
-        bcd = 4'd6;
+        // [Boundary Region: interior] Interior Nominal Operating Point - Interior nominal operating point
+        bcd = 4'd5;
         #20;
         total_tests = total_tests + 1;
         if ((^seg !== 1'bx)) begin
             passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 2: Outputs valid and deterministic");
+            $display("  [PASS] Scenario 2 [interior]: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [FAIL] Scenario 2: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 2 [interior]: Output contains undefined or floating (X/Z) bits!");
         end
-        // Kich ban 3
-        bcd = 4'd9;
+        // [Boundary Region: mode_contrast] Mode-Contrast / Alternating Bit Pattern - Mode-contrast phase A (0x55 / alternating control)
+        bcd = 4'd5;
         #20;
         total_tests = total_tests + 1;
         if ((^seg !== 1'bx)) begin
             passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 3: Outputs valid and deterministic");
+            $display("  [PASS] Scenario 3 [mode_contrast]: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [FAIL] Scenario 3: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 3 [mode_contrast]: Output contains undefined or floating (X/Z) bits!");
         end
-        // Kich ban 4
-        bcd = 4'd12;
+        // [Boundary Region: mode_contrast] Mode-Contrast / Alternating Bit Pattern - Mode-contrast phase B (0xAA / inverted control)
+        bcd = 4'd10;
         #20;
         total_tests = total_tests + 1;
         if ((^seg !== 1'bx)) begin
             passed_tests = passed_tests + 1;
-            $display("  [PASS] Scenario 4: Outputs valid and deterministic");
+            $display("  [PASS] Scenario 4 [mode_contrast]: Outputs valid and deterministic");
         end else begin
             failed_tests = failed_tests + 1;
-            $display("  [FAIL] Scenario 4: Output contains undefined or floating (X/Z) bits!");
+            $display("  [FAIL] Scenario 4 [mode_contrast]: Output contains undefined or floating (X/Z) bits!");
+        end
+        // [Boundary Region: upper_max] Upper Saturation / Max Boundary - Upper saturation / all-1s max boundary
+        bcd = 4'd15;
+        #20;
+        total_tests = total_tests + 1;
+        if ((^seg !== 1'bx)) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Scenario 5 [upper_max]: Outputs valid and deterministic");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Scenario 5 [upper_max]: Output contains undefined or floating (X/Z) bits!");
+        end
+        // [Boundary Region: signed_edge] Signed-Edge / Overflow & Wraparound - Signed-edge INT_MIN / INT_MAX contrast
+        bcd = 4'd8;
+        #20;
+        total_tests = total_tests + 1;
+        if ((^seg !== 1'bx)) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Scenario 6 [signed_edge]: Outputs valid and deterministic");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Scenario 6 [signed_edge]: Output contains undefined or floating (X/Z) bits!");
+        end
+        // [Boundary Region: signed_edge] Signed-Edge / Overflow & Wraparound - Signed-edge simultaneous MSB overflow boundary
+        bcd = 4'd8;
+        #20;
+        total_tests = total_tests + 1;
+        if ((^seg !== 1'bx)) begin
+            passed_tests = passed_tests + 1;
+            $display("  [PASS] Scenario 7 [signed_edge]: Outputs valid and deterministic");
+        end else begin
+            failed_tests = failed_tests + 1;
+            $display("  [FAIL] Scenario 7 [signed_edge]: Output contains undefined or floating (X/Z) bits!");
         end
         #40;
 

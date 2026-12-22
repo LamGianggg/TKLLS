@@ -11,6 +11,23 @@ import re
 from spec_analyzer import SpecAnalyzer, remove_vietnamese_accents
 from verilog_linter import VerilogLinter
 
+_NHOM_DONG_NGHIA = {
+    "clk": "clock", "clock": "clock", "clk_in": "clock",
+    "rst": "reset", "reset": "reset", "rst_n": "reset", "reset_n": "reset",
+    "clr": "reset", "clear": "reset",
+    "en": "enable", "enable": "enable", "count_en": "enable", "en_count": "enable",
+    "ce": "enable", "valid_in": "enable",
+    "up_down": "direction", "updown": "direction", "dir": "direction",
+    "direction": "direction", "up": "direction", "down": "direction",
+    "tc": "terminal", "terminal": "terminal", "terminal_count": "terminal",
+    "rollover": "terminal", "overflow": "terminal",
+    "tx": "tx", "txd": "tx", "serial_out": "tx",
+    "rx": "rx", "rxd": "rx", "serial_in": "rx",
+}
+
+def _nhom_dong_nghia(ten):
+    return _NHOM_DONG_NGHIA.get((ten or "").strip().lower())
+
 class RTLPortEnforcer:
     """
     Bộ kiểm toán và ép buộc cổng (Port Enforcer) ở tầng sinh RTL.
@@ -71,25 +88,44 @@ class RTLPortEnforcer:
         TenRtlThuong = {Cong["name"].lower(): Cong for Cong in DanhSachCongRtl}
         TenSpecThuong = {Cong["name"].lower() for Cong in CongSpec}
 
-        # Rào chắn an toàn: nếu SpecAnalyzer trích cổng rác (vd chỉ một cổng tên
-        # "t" từ văn bản tiếng Việt) khiến tập cổng spec KHÔNG giao với cổng RTL,
-        # việc viết lại header sẽ phá hủy giao diện thật -> giữ nguyên RTL gốc.
-        # Chỉ áp dụng khi danh sách cổng trích được bất thường (<= 2 cổng hoặc
-        # mọi tên cổng đều ngắn); trường hợp RTL dùng tên khác spec nhưng spec
-        # trích đúng (vd clock/reset_n vs clk/rst) vẫn phải ép cổng bình thường.
-        if (
-            DanhSachCongRtl
-            and CongSpec
-            and not (TenSpecThuong & set(TenRtlThuong))
-            and (len(CongSpec) <= 2 or all(len(Cong["name"]) <= 2 for Cong in CongSpec))
-        ):
-            return NoiDungRtl
+        # Bước 1a: Đồng bộ hoa/thường của tên cổng (vd spec ghi CLK còn thân mạch dùng
+        # clk): header sẽ dùng tên theo spec nên phải đổi tên trong thân mạch theo.
+        for Cong in CongSpec:
+            CongRtlCungTen = TenRtlThuong.get(Cong["name"].lower())
+            if CongRtlCungTen and CongRtlCungTen["name"] != Cong["name"]:
+                PhanConLai = re.sub(
+                    r"\b" + re.escape(CongRtlCungTen["name"]) + r"\b", Cong["name"], PhanConLai)
 
+        # Rào chắn: spec trích cổng rác (không giao với RTL và quá ít/ngắn) -> giữ nguyên RTL
+        if (DanhSachCongRtl and CongSpec and not (TenSpecThuong & set(TenRtlThuong))
+                and (len(CongSpec) <= 2 or all(len(Cong["name"]) <= 2 for Cong in CongSpec))):
+            return NoiDungRtl
         CongThua = [Cong for Cong in DanhSachCongRtl if Cong["name"].lower() not in TenSpecThuong]
         CongThieu = [Cong for Cong in CongSpec if Cong["name"].lower() not in TenRtlThuong]
-
-        if not CongThua and not CongThieu:
-            return NoiDungRtl
+        CongThieuChuaNoi = []
+        for Cong in CongThieu:
+            da_noi = False
+            nhom = _nhom_dong_nghia(Cong["name"])
+            if nhom:
+                # Ứng viên 1: cổng trong header RTL cùng nhóm đồng nghĩa (cùng hướng)
+                for CongDu in list(CongThua):
+                    if CongDu["direction"] == Cong["direction"] and _nhom_dong_nghia(CongDu["name"]) == nhom:
+                        PhanConLai = re.sub(r"\b" + re.escape(CongDu["name"]) + r"\b", Cong["name"], PhanConLai)
+                        CongThua.remove(CongDu)
+                        da_noi = True
+                        break
+                if not da_noi and Cong["direction"] == "input":
+                    # Ứng viên 2: dây nội bộ buộc hằng trong thân mạch (vd wire enable = 1'b1;)
+                    for m_wire in re.finditer(r"[ \t]*wire\s+(?:\[[^\]]+\]\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[^;\n]+;[^\n]*\n?", PhanConLai):
+                        if _nhom_dong_nghia(m_wire.group(1)) == nhom:
+                            ten_cu = m_wire.group(1)
+                            PhanConLai = PhanConLai[:m_wire.start()] + PhanConLai[m_wire.end():]
+                            PhanConLai = re.sub(r"\b" + re.escape(ten_cu) + r"\b", Cong["name"], PhanConLai)
+                            da_noi = True
+                            break
+            if not da_noi:
+                CongThieuChuaNoi.append(Cong)
+        CongThieu = CongThieuChuaNoi
 
         # Bước 2: Tái tạo lại phần khai báo header module theo đúng thứ tự và độ rộng trong Spec
         KhaiBaoCongMoi = []
@@ -1008,33 +1044,66 @@ endmodule
         width_decl = f"[{width-1}:0] " if width > 1 else "       "
         val_reset = f"{width}'d0" if width > 1 else "1'b0"
 
+        # Chọn tên chân theo đúng cổng đặc tả có: tránh bịa cổng enable/up_down/tc
+        # trong header rồi bị enforcer hạ xuống dây hằng (khiến cổng thật của spec
+        # như `en` bị treo không nối — lỗi đã gặp ở preset counter trên web).
+        def _tim_pin(*ung_vien):
+            for p in (ports or []):
+                if (p.get("name") or "").lower() in ung_vien:
+                    return p["name"]
+            return None
+
+        clk_pin = _tim_pin("clk", "clock") or "clk"
+        rst_pin = _tim_pin("rst", "reset") or "rst"
+        en_pin = _tim_pin("en", "enable", "count_en", "en_count")
+        up_pin = _tim_pin("up_down", "updown", "dir", "direction", "up")
+        tc_pin = _tim_pin("tc", "rollover", "terminal", "terminal_count")
+
+        header_lines = [
+            f"    input  wire             {clk_pin},",
+            f"    input  wire             {rst_pin},",
+        ]
+        if en_pin:
+            header_lines.append(f"    input  wire             {en_pin},")
+        if up_pin:
+            header_lines.append(f"    input  wire             {up_pin}, // 1: Count Up, 0: Count Down")
+        header_lines.append(f"    output reg  {width_decl}count" + ("," if tc_pin else ""))
+        if tc_pin:
+            header_lines.append(f"    output wire             {tc_pin}       // Terminal Count flag")
+        header = "\n".join(header_lines)
+
+        cond_en = f"else if ({en_pin})" if en_pin else "else"
+        if up_pin:
+            body_count = (
+                f"if ({up_pin})\n"
+                "                count <= count + 1'b1;\n"
+                "            else\n"
+                "                count <= count - 1'b1;"
+            )
+            tc_expr = f"({up_pin} && count == {{{width}{{1'b1}}}}) || (!{up_pin} && count == {val_reset})"
+        else:
+            body_count = "count <= count + 1'b1;"
+            tc_expr = f"(count == {{{width}{{1'b1}}}})"
+        tc_assign = f"\n    assign {tc_pin} = {tc_expr};\n" if tc_pin else ""
+        mo_ta_tc = "Up/Down Counter with Enable & Terminal Count" if (up_pin or tc_pin) else "Up Counter"
+
         code = f"""//==============================================================================
 // Module: {module_name}
-// Description: {width}-bit Synchronous Up/Down Counter with Enable & Terminal Count
+// Description: {width}-bit Synchronous {mo_ta_tc}
 // Auto-generated by Spec2RTL Autonomous Engine
 //==============================================================================
 module {module_name} (
-    input  wire             clk,
-    input  wire             rst,
-    input  wire             enable,
-    input  wire             up_down, // 1: Count Up, 0: Count Down
-    output reg  {width_decl}count,
-    output wire             tc       // Terminal Count flag
+{header}
 );
 
-    always @(posedge clk or posedge rst) begin
-        if (rst) begin
+    always @(posedge {clk_pin} or posedge {rst_pin}) begin
+        if ({rst_pin}) begin
             count <= {val_reset};
-        end else if (enable) begin
-            if (up_down)
-                count <= count + 1'b1;
-            else
-                count <= count - 1'b1;
+        end {cond_en} begin
+            {body_count}
         end
     end
-
-    assign tc = (up_down && count == {{{width}{{1'b1}}}}) || (!up_down && count == {val_reset});
-
+{tc_assign}
 endmodule
 """
         return self._write_verilog(f"{module_name}.v", code)

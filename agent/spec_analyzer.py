@@ -312,6 +312,11 @@ class SpecAnalyzer:
             return "SUBTRACTOR"
         if any(TuKhoa in VanBan for TuKhoa in ["alu", "toan hoc", "arithmetic", "opcode"]):
             return "ALU"
+        # Phát hiện chuỗi kiểm tra trước khối số học chung: spec seq-detector thường
+        # chứa chữ "so sanh" ở phần kiểm thử (so sánh đầu ra) nên nếu COMPARATOR ở
+        # trước sẽ phân loại sai thành bộ so sánh, khiến cổng spec bị treo.
+        if any(TuKhoa in VanBan for TuKhoa in ["do chuoi", "phat hien chuoi", "sequence detector", "nhan dang chuoi", "tim chuoi", "sequence_detector"]) or re.search(r"\b(?:chuoi\s+bit|sequence\s+of\s+bits|chuoi\s+1011|chuoi\s+1101)\b", VanBan):
+            return "SEQUENCE_DETECTOR"
         if any(TuKhoa in VanBan for TuKhoa in ["comparator", "so sanh", "bo so sanh", "mach so sanh"]):
             return "COMPARATOR"
         if any(TuKhoa in VanBan for TuKhoa in ["gray", "gray_counter", "ma gray"]):
@@ -395,9 +400,11 @@ class SpecAnalyzer:
         # Danh sách từ tiêu đề/từ nối dễ bị bắt nhầm thành tên cổng tín hiệu
         TuKhoaLoaiTruCong = {
             "port", "port_name", "name", "ten_chan", "ten_cong", "mo_ta", "input", "output",
-            "dau_vao", "dau_ra", "tin_hieu", "khi", "neu", "gia_tri", "truong_hop", "so", "chu_so",
+            "dau_vao", "dau_ra", "tin_hieu", "khi", "neu", "gia_tri", "truong_hop", "so", "chu_so", "stt",
             "buoc", "chu_ky", "chu_ky_sau", "thoi_gian", "muc", "che_do", "note", "luu_y", "chu_y",
-            "wire", "reg", "logic", "ra", "vao"
+            "wire", "reg", "logic", "ra", "vao",
+            "behavior", "behaviour", "description", "hoat_dong", "mo_ta_hoat_dong",
+            "specification", "overview", "function", "chuc_nang", "nguyen_ly"
         }
 
         # --- TẦNG 0: Trích xuất trực tiếp từ header Verilog-2001 ANSI (hỗ trợ #parameter DATA_WIDTH/DEPTH/ADDR_WIDTH) ---
@@ -462,6 +469,29 @@ class SpecAnalyzer:
             DongSach = re.sub(r"\*{1,2}|`", "", Dong).strip()
             DongKhongDau = remove_vietnamese_accents(DongSach.lower())
 
+            # Mọi dòng tiêu đề Markdown (## ...) là ranh giới phân mục: không bao giờ
+            # được hiểu là dòng khai báo cổng (tránh bắt nhầm "## 3. Behavior:" thành
+            # cổng tên "Behavior" — lỗi đã gặp ở preset counter trên web).
+            if DongSach.startswith("#"):
+                if any(TuKhoa in DongKhongDau for TuKhoa in ["dau vao", "dau_vao", "inputs", "input", "ngo vao"]):
+                    PhanHienTai = "input"
+                elif any(TuKhoa in DongKhongDau for TuKhoa in ["dau ra", "dau_ra", "outputs", "output", "ngo ra"]):
+                    PhanHienTai = "output"
+                else:
+                    PhanHienTai = "other"
+                continue
+
+            # Tiêu đề đánh số kết thúc bằng dấu hai chấm (vd "4. Test cases cần kiểm tra:")
+            # cũng là ranh giới phân mục, không phải dòng khai báo cổng.
+            if re.match(r"^\d+[\.\)]\s+.*:\s*$", DongSach):
+                if any(TuKhoa in DongKhongDau for TuKhoa in ["dau vao", "dau_vao", "inputs", "input", "ngo vao"]):
+                    PhanHienTai = "input"
+                elif any(TuKhoa in DongKhongDau for TuKhoa in ["dau ra", "dau_ra", "outputs", "output", "ngo ra"]):
+                    PhanHienTai = "output"
+                else:
+                    PhanHienTai = "other"
+                continue
+
             # Nhận diện dòng tiêu đề phân mục để gán hướng mặc định cho các gạch đầu dòng bên dưới
             KhopPhanMuc = re.search(r"\b(dau vao|inputs?|ngo vao|dau ra|outputs?|ngo ra|hoat dong|chuc nang|nguyen ly|logic)\b", DongKhongDau)
             LaTieuDePhanMuc = False
@@ -474,6 +504,10 @@ class SpecAnalyzer:
                             LaTieuDePhanMuc = True
                     else:
                         LaTieuDePhanMuc = True
+
+                # Câu văn dài chứa chữ "đầu vào/ra" giữa chừng không phải tiêu đề mục
+                if len(DongSach) > 45:
+                    LaTieuDePhanMuc = False
 
             if LaTieuDePhanMuc:
                 if any(TuKhoa in DongKhongDau for TuKhoa in ["dau vao", "dau_vao", "inputs", "input", "ngo vao", "tin hieu vao"]):
@@ -503,7 +537,8 @@ class SpecAnalyzer:
             Khop1 = re.search(r"(?:(?:wire|reg|logic)\s+)?(\[[^\]]+\])\s*([A-Za-z0-9_]+)\s*[:\-\s](.*)", MucTieu)
             Khop2 = re.search(r"([A-Za-z0-9_]+)\s*(\[[^\]]+\])\s*[:\-\s](.*)", MucTieu)
             Khop3 = re.search(r"([A-Za-z0-9_]+)\s*\(\s*(\d+)\s*(?:bit|b)?\s*\)\s*[:\-\s](.*)", MucTieu)
-            Khop4 = re.search(r"([A-Za-z0-9_]+)\s*[:\-]\s*(.*)", MucTieu)
+            Khop4 = re.search(r"^\s*([A-Za-z0-9_]+)\s*[:\-]\s*(.*)", MucTieu)
+            Khop5 = re.search(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[^:]+:\s*(.*)", MucTieu)
 
             TenCong, DoRong, MoTaCong = None, 1, ""
             if Khop1:
@@ -515,6 +550,8 @@ class SpecAnalyzer:
             elif Khop3:
                 TenCong, DoRongBit, MoTaCong = Khop3.groups()
                 DoRong = int(DoRongBit)
+            elif Khop5:
+                TenCong, MoTaCong = Khop5.groups()
             elif Khop4:
                 TenCong, MoTaCong = Khop4.groups()
                 KhopMoTaRong = re.search(r"\b(\d+)\s*(?:bit|b)\b", MoTaCong.lower())
@@ -522,6 +559,16 @@ class SpecAnalyzer:
                     DoRong = int(KhopMoTaRong.group(1))
 
             if TenCong:
+                # Dòng văn xuôi (không phải gạch đầu dòng) chỉ nhận mẫu có bus [MSB:LSB]
+                # rõ ràng, hoặc dòng khai báo ngắn gọn trong mục Input/Output.
+                if not KhopDongMuc and not (Khop1 or Khop2):
+                    if not (PhanHienTai in ("input", "output") and len(DongSach) <= 60):
+                        continue
+                # Mẫu trơn "ten: mo ta" (Khop4) chỉ được chấp nhận trong mục Input/Output
+                # hoặc khi dòng tự khai rõ hướng — tránh bắt nhầm câu văn có dấu hai chấm
+                # ở các mục mô tả khác thành tên cổng.
+                if not (Khop1 or Khop2 or Khop3) and PhanHienTai not in ("input", "output") and not HuongRoRang:
+                    continue
                 TenSach = TenCong.strip()
                 if TenSach.lower() in TuKhoaLoaiTruCong or TenSach.isdigit() or len(TenSach) < 1:
                     continue
@@ -548,8 +595,8 @@ class SpecAnalyzer:
         # --- TẦNG 3: Trích xuất dự phòng từ đoạn văn xuôi (khi Tầng 1 và Tầng 2 đều rỗng) ---
         if not DanhSachCong:
             NoiDungKhongDau = remove_vietnamese_accents(self.content.lower())
-            KhopVao = re.search(r"(?:dau vao|ngo vao|inputs?)\s*(?:la|gom|:|cac tin hieu)?\s*([^.]+?)(?:dau ra|ngo ra|outputs?|$)", NoiDungKhongDau)
-            KhopRa = re.search(r"(?:dau ra|ngo ra|outputs?)\s*(?:la|gom|:|cac tin hieu)?\s*([^.]+?)(?:dau vao|ngo vao|inputs?|$)", NoiDungKhongDau)
+            KhopVao = re.search(r"(?:dau vao|ngo vao|inputs?)\s*(?:la|gom|:|cac tin hieu)?\s*([^.]+?)(?:\.\s*)?(?:dau ra|ngo ra|outputs?|$)", NoiDungKhongDau)
+            KhopRa = re.search(r"(?:dau ra|ngo ra|outputs?)\s*(?:la|gom|:|cac tin hieu)?\s*([^.]+?)(?:\.\s*)?(?:dau vao|ngo vao|inputs?|$)", NoiDungKhongDau)
 
             def TrichXuatTuDoan(DoanVan, Huong):
                 """Tách danh sách tên tín hiệu và độ rộng bit từ một đoạn liệt kê văn xuôi."""
@@ -564,8 +611,20 @@ class SpecAnalyzer:
                     if KhopRongBus: DoRong = abs(int(KhopRongBus.group(1)) - int(KhopRongBus.group(2))) + 1
                     elif KhopRongBit: DoRong = int(KhopRongBit.group(1))
                     DanhSachTen = re.findall(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\b", Tu)
+                    # Chỉ nhận cụm thực sự liệt kê một cổng: sau khi bỏ từ mô tả/phụ
+                    # trợ, cụm phải còn đúng MỘT định danh. Câu văn xuôi dài (vd spec
+                    # tiếng Việt không danh sách cổng) bị bỏ qua thay vì biến từng
+                    # từ thành tên cổng rác (lỗi đã gặp ở pwm16/web_62685e750c).
+                    TuPhuTro = TuKhoaLoaiTruCong | {
+                        "bit", "b", "la", "gom", "cac", "tin", "hieu", "so", "va", "and",
+                        "with", "cho", "khong", "dau", "co", "unsigned", "signed",
+                        "boi", "bo", "ngo", "vao", "ra", "xung", "moi", "tang",
+                    }
+                    DanhSachTen = [Ten for Ten in DanhSachTen if Ten.lower() not in TuPhuTro]
+                    if len(DanhSachTen) != 1:
+                        continue
                     for Ten in DanhSachTen:
-                        if Ten.lower() not in TuKhoaLoaiTruCong and Ten.lower() not in ["bit", "b", "la", "gom", "cac", "tin", "hieu", "so", "va", "and", "with", "cho"]:
+                        if Ten.lower() not in TuKhoaLoaiTruCong:
                             if Ten.lower() not in DaGap:
                                 CongTrichXuat.append({
                                     "name": Ten,

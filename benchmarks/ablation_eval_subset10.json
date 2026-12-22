@@ -1,0 +1,162 @@
+[
+  {
+    "id": "rtllm1_adder_16bit",
+    "name": "adder_16bit",
+    "module_name": "adder_16bit",
+    "source": "HKUST RTLLM",
+    "category": "RTLLM",
+    "spec": "# Tên module: adder_16bit\n\n## Nguồn đề bài: HKUST RTLLM / rtllm1_adder_16bit\n\n## 1. Danh sách cổng (Ports):\n- input  wire [15:0] a      : Toán hạng / tín hiệu vào a [15:0] (16-bit input operand A.)\n- input  wire [15:0] b      : Toán hạng / tín hiệu vào b [15:0] (16-bit input operand B.)\n- input  wire Cin           : Bit nhớ vào (Carry-in input.)\n- output wire [15:0] y      : Toán hạng / tín hiệu ra y [15:0] (16-bit output representing the sum of A and B.)\n- output wire Co            : Tín hiệu ra Co (Carry-out output.)\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm RTLLM và được chuyển thể từ benchmark HKUST RTLLM.\n- Tóm tắt: mạch tổ hợp nhận 3 ngõ vào và tạo 2 ngõ ra theo quan hệ logic được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- Implement a module of a 16-bit full adder in combinational logic.\n- Implementation: In the adder_16bit module, you need to design a small bit-width adder(8-bit adder), which will be instantiated multiple times.\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "module adder_16bit (\n    input wire [15:0] a,\n    input wire [15:0] b,\n    input wire Cin,\n    output wire [15:0] y,\n    output wire Co\n);\n \n    wire Co_temp;\n \n    add8 add8_inst1 (\n        .a(a[15:8]),\n        .b(b[15:8]),\n        .Cin(Co_temp), \n        .y(y[15:8]),\n        .Co(Co)\n    );\n \n    add8 add8_inst2 (\n        .a(a[7:0]),\n        .b(b[7:0]),\n        .Cin(Cin),\n        .y(y[7:0]),\n        .Co(Co_temp)\n    ); \n \nendmodule\n\nmodule add8 (\n    input wire [7:0] a,\n    input wire [7:0] b,\n    input wire Cin,\n    output wire [7:0] y,\n    output wire Co\n);\n \n    wire Co_temp;\n \n    add4 add4_inst1 (\n        .a(a[7:4]),\n        .b(b[7:4]),\n        .Cin(Co_temp),\n        .y(y[7:4]),\n        .Co(Co)\n    );\n \n    add4 add4_inst2 (\n        .a(a[3:0]),\n        .b(b[3:0]),\n        .Cin(Cin),\n        .y(y[3:0]),\n        .Co(Co_temp)\n    );\n \nendmodule\n\nmodule add4 (\n    input wire [3:0] a,\n    input wire [3:0] b,\n    input wire Cin,\n    output wire [3:0] y,\n    output wire Co\n);\n \n    wire Co_temp;\n \n    add2 add2_inst1 (\n        .a(a[3:2]),\n        .b(b[3:2]),\n        .Cin(Co_temp),\n        .y(y[3:2]),\n        .Co(Co)\n    );\n \n    add2 add2_inst2 (\n        .a(a[1:0]),\n        .b(b[1:0]),\n        .Cin(Cin),\n        .y(y[1:0]),\n        .Co(Co_temp)\n    ); \n \nendmodule\n\nmodule add2 (\n    input wire [1:0] a,\n    input wire [1:0] b,\n    input wire Cin,\n    output wire [1:0] y,\n    output wire Co\n);\n \n    wire Co_temp;\n\n    add1 add1_inst1 (\n        .a(a[1]),\n        .b(b[1]),\n        .Cin(Co_temp),\n        .y(y[1]),\n        .Co(Co)\n    );\n \n    add1 add1_inst2 (\n        .a(a[0]),\n        .b(b[0]),\n        .Cin(Cin),\n        .y(y[0]),\n        .Co(Co_temp)\n    );\n         \nendmodule\n\nmodule add1 (\n    input wire a,\n    input wire b,\n    input wire Cin,\n    output wire y,\n    output wire Co\n);\n    assign y = ((~a) & (~b) & Cin | (~a) & b & (~Cin) | a & (~b) & (~Cin) | (a & b & Cin));\n    assign Co = ((~a & b & Cin) | (a & ~b & Cin) | (a & b & ~Cin) | (a & b & Cin));\n\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "adder_16bit",
+      "rtllm",
+      "rtllm1_adder_16bit"
+    ]
+  },
+  {
+    "id": "rtllm1_adder_8bit",
+    "name": "adder_8bit",
+    "module_name": "adder_8bit",
+    "source": "HKUST RTLLM",
+    "category": "RTLLM",
+    "spec": "# Tên module: adder_8bit\n\n## Nguồn đề bài: HKUST RTLLM / rtllm1_adder_8bit\n\n## 1. Danh sách cổng (Ports):\n- input  wire [7:0] a       : Toán hạng / tín hiệu vào a [7:0] (8-bit input operand A.)\n- input  wire [7:0] b       : Toán hạng / tín hiệu vào b [7:0] (8-bit input operand B.)\n- input  wire cin           : Bit nhớ vào (Carry-in input.)\n- output wire [7:0] sum     : Tín hiệu ra sum [7:0] (8-bit output representing the sum of A and B.)\n- output wire cout          : Bit nhớ ra (Carry-out output.)\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm RTLLM và được chuyển thể từ benchmark HKUST RTLLM.\n- Tóm tắt: mạch tổ hợp nhận 3 ngõ vào và tạo 2 ngõ ra theo quan hệ logic được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- Implement a module of an 8-bit adder with multiple bit-level adders in combinational logic.\n- Implementation: The module utilizes a series of bit-level adders (full adders) to perform the addition operation.\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "module adder_8bit(\n    input [7:0] a, b, \n    input cin, \n    output [7:0] sum, \n    output cout);\n    \n    wire [8:0] c;\n\n    full_adder FA0 (.a(a[0]), .b(b[0]), .cin(cin), .sum(sum[0]), .cout(c[0]));\n    full_adder FA1 (.a(a[1]), .b(b[1]), .cin(c[0]), .sum(sum[1]), .cout(c[1]));\n    full_adder FA2 (.a(a[2]), .b(b[2]), .cin(c[1]), .sum(sum[2]), .cout(c[2]));\n    full_adder FA3 (.a(a[3]), .b(b[3]), .cin(c[2]), .sum(sum[3]), .cout(c[3]));\n    full_adder FA4 (.a(a[4]), .b(b[4]), .cin(c[3]), .sum(sum[4]), .cout(c[4]));\n    full_adder FA5 (.a(a[5]), .b(b[5]), .cin(c[4]), .sum(sum[5]), .cout(c[5]));\n    full_adder FA6 (.a(a[6]), .b(b[6]), .cin(c[5]), .sum(sum[6]), .cout(c[6]));\n    full_adder FA7 (.a(a[7]), .b(b[7]), .cin(c[6]), .sum(sum[7]), .cout(c[7]));\n\n    assign cout = c[7]; \nendmodule\n\nmodule full_adder (input a, b, cin, output sum, cout);\n    assign {cout, sum} = a + b + cin;\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "adder_8bit",
+      "rtllm",
+      "rtllm1_adder_8bit"
+    ]
+  },
+  {
+    "id": "rtllm1_signal_generator",
+    "name": "signal_generator",
+    "module_name": "signal_generator",
+    "source": "HKUST RTLLM",
+    "category": "RTLLM",
+    "spec": "# Tên module: signal_generator\n\n## Nguồn đề bài: HKUST RTLLM / rtllm1_signal_generator\n\n## 1. Danh sách cổng (Ports):\n- input  wire clk           : Xung nhịp hệ thống (Clock signal used for synchronous operation.)\n- input  wire rst_n         : Reset tích cực thấp (Active-low reset signal. Defined as 0 for reset and 1 for reset signal inactive.)\n- output reg [4:0] wave     : Tín hiệu ra wave [4:0] (5-bit output waveform signal representing the generated waveform.)\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm RTLLM và được chuyển thể từ benchmark HKUST RTLLM.\n- Tóm tắt: mạch tuần tự cập nhật trạng thái theo xung nhịp, nhận 2 ngõ vào và tạo 1 ngõ ra; chức năng chi tiết được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- Implement a Triangle Wave signal generator module that generates a waveform by incrementing and decrementing a 5-bit signal named \"wave\". The waveform cycles between 0 and 31, which is incremented or decremented by 1. The waveform holds one extra clock cycle at both 0 and 31 before changing direction.\n- Implementation: State and Waveform Generation: The module includes a register, state, used to control the state of the waveform generation. The module also includes a register, wave, with a width of 5 bits, which represents the generated waveform. The state and waveform registers are updated in the always block, triggered on the positive edge of the clock signal (posedge clk) or the negative edge of the reset signal (negedge rst_n). On reset, indicated by ~rst_n, the state register is cleared to 0, and the wave register is cleared to 0. The waveform generation is controlled using a case statement based on the current state: If the state is 0, the waveform (wave) is incremented by 1. If the waveform reaches 31 (wave == 31), the state is transitioned to 1 and the waveform keeps 31 in that clock cycle. If the state is 1, the waveform is decremented by 1. If the waveform reaches 0 (wave == 0), the state is transitioned back to 0 and the waveform keeps 0 in that clock cycle. The waveform generation continues to cycle between 0 and 31 based on the state transitions.\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "module signal_generator(\n  input clk,\n  input rst_n,\n  output reg [4:0] wave\n);\n\n  reg [1:0] state;\n  \n  always @(posedge clk or negedge rst_n) begin\n    if (~rst_n) begin\n      state <= 2'b0;\n      wave <= 5'b0;\n    end\n    else begin\n      case (state)\n        2'b00:\n          begin\n            if (wave == 5'b11111)\n              state <= 2'b01;\n            else\n              wave <= wave + 1;\n          end\n          \n        2'b01:\n          begin\n            if (wave == 5'b00000)\n              state <= 2'b00;\n            else\n              wave <= wave - 1;\n          end\n      endcase\n    end\n  end\n\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "signal_generator",
+      "rtllm",
+      "rtllm1_signal_generator"
+    ]
+  },
+  {
+    "id": "rtllm2_JC_counter",
+    "name": "JC_counter",
+    "module_name": "JC_counter",
+    "source": "HKUST RTLLM",
+    "category": "RTLLM",
+    "spec": "# Tên module: JC_counter\n\n## Nguồn đề bài: HKUST RTLLM / rtllm2_JC_counter\n\n## 1. Danh sách cổng (Ports):\n- input  wire clk           : Xung nhịp hệ thống (Clock signal used for synchronous operation.)\n- input  wire rst_n         : Reset tích cực thấp (Active-low reset signal to initialize the counter.)\n- output reg [63:0] Q       : Dữ liệu ngõ ra [63:0] (64-bit register representing the current count value.)\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm RTLLM và được chuyển thể từ benchmark HKUST RTLLM.\n- Tóm tắt: mạch tuần tự cập nhật trạng thái theo xung nhịp, nhận 2 ngõ vào và tạo 1 ngõ ra; chức năng chi tiết được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- Implement a 64-bit Johnson counter (torsional ring counter), and the state of the similar 4-bit Johnson counter example is as follows: 0000, 1000, 1100, 1110, 1111, 0111, 0011, 0001, 0000.\n- Output port: Q: 64-bit register representing the current count value.\n- Implementation: On every rising edge of the clock signal (clk) or the falling edge of the reset signal (rst_n), the counter value is updated. If the reset signal (rst_n) is low, indicating a reset condition, the counter value (Q) is set to 0. Otherwise, if the least significant bit (Q[0]) is 0, the counter increments by shifting the current value (Q[63:1]) to the right and appending a 1 at the most significant bit position. If the least significant bit (Q[0]) is 1, the counter decrements by shifting the current value (Q[63:1]) to the right and appending a 0 at the most significant bit position.\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "`timescale 1ns/1ns\n\nmodule JC_counter(\n   input                clk ,\n   input                rst_n,\n \n   output reg [63:0]     Q  \n);\n    always@(posedge clk or negedge rst_n)begin\n        if(!rst_n) Q <= 'd0;\n        else if(!Q[0]) Q <= {1'b1, Q[63 : 1]};\n        else Q <= {1'b0, Q[63 : 1]};\n    end\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "jc_counter",
+      "rtllm",
+      "rtllm2_jc_counter"
+    ]
+  },
+  {
+    "id": "rtllm2_alu",
+    "name": "alu",
+    "module_name": "alu",
+    "source": "HKUST RTLLM",
+    "category": "RTLLM",
+    "spec": "# Tên module: alu\n\n## Nguồn đề bài: HKUST RTLLM / rtllm2_alu\n\n## 1. Danh sách cổng (Ports):\n- input  wire [31:0] a      : Toán hạng / tín hiệu vào a [31:0] (a 32-bit input operand)\n- input  wire [31:0] b      : Toán hạng / tín hiệu vào b [31:0] (a 32-bit input operand)\n- input  wire [5:0] aluc    : Tín hiệu vào aluc [5:0] (a 6-bit control signal for selecting the operation to be performed)\n- output wire [31:0] r      : Tín hiệu ra r [31:0] (a 32-bit output representing the result of the operation)\n- output wire zero          : Tín hiệu ra zero (a 1-bit output indicating whether the result is zero)\n- output wire carry         : Tín hiệu ra carry (a 1-bit output indicating whether a carry occurred during the operation)\n- output wire negative      : Tín hiệu ra negative (a 1-bit output indicating whether the result is negative)\n- output wire overflow      : Tín hiệu ra overflow (a 1-bit output indicating whether an overflow occurred during the operation)\n- output wire flag          : Tín hiệu ra flag (a 1-bit output representing a general flag, which is set based on specific operations (SLT and SLTU))\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm RTLLM và được chuyển thể từ benchmark HKUST RTLLM.\n- Tóm tắt: mạch tổ hợp nhận 3 ngõ vào và tạo 6 ngõ ra theo quan hệ logic được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- Implement an ALU for a 32-bit MIPS-ISA CPU. The “a” and “b” are the two operands of the ALU, the “aluc” is the opcode, and the “r” gives out the result. “zero” means if the result is zero, “carry” means if there is a carry bit, “negative” means if the result is negative, “overflow” means if the computation is overflow, the “flag” is the result of “slt” and “sltu” instructions. The supported operations and corresponding opcode are shown below: parameter ADD = 6'b100000; parameter ADDU = 6'b100001; parameter SUB = 6'b100010; parameter SUBU = 6'b100011; parameter AND = 6'b100100; parameter OR = 6'b100101; parameter XOR = 6'b100110; parameter NOR = 6'b100111; parameter SLT = 6'b101010; parameter SLTU = 6'b101011; parameter SLL = 6'b000000; parameter SRL = 6'b000010; parameter SRA = 6'b000011; parameter SLLV = 6'b000100; parameter SRLV = 6'b000110; parameter SRAV = 6'b000111; parameter LUI = 6'b001111;\n- Implementation: The module uses parameters to define the control signals for various operations, such as ADD, SUB, AND, OR, etc. The module assigns the input operands to the signed wires and the output result (r) to the lower 32 bits of the register (res[31:0]). The flag output is determined based on the control signal (aluc) and is set to '1' when the operation is SLT or SLTU, and 'z' (high-impedance) otherwise. The zero output is set to '1' when the result is all zeros, and '0' otherwise. Inside the always block, a case statement is used to perform the appropriate operation based on the control signal (aluc). The result is assigned to the register (res) accordingly. For shift operations (SLL, SRL, SRA, SLLV, SRLV, SRAV), the shift amount is determined by the value of 'a' or 'a[4:0]'. For the LUI operation, the upper 16 bits of 'a' are concatenated with 16 zeros to form the result. If the control signal (aluc) does not match any defined operation, the result is assigned as 'z' (high-impedance).\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "`timescale 1ns / 1ps\n\nmodule alu(\n    input [31:0] a,\n    input [31:0] b,\n    input [5:0] aluc,\n    output [31:0] r,\n    output zero,\n    output carry,\n    output negative,\n    output overflow,\n    output flag\n    );\n    \n\n    parameter ADD = 6'b100000;\n    parameter ADDU = 6'b100001;\n    parameter SUB = 6'b100010;\n    parameter SUBU = 6'b100011;\n    parameter AND = 6'b100100;\n    parameter OR = 6'b100101;\n    parameter XOR = 6'b100110;\n    parameter NOR = 6'b100111;\n    parameter SLT = 6'b101010;\n    parameter SLTU = 6'b101011;\n    parameter SLL = 6'b000000;\n    parameter SRL = 6'b000010;\n    parameter SRA = 6'b000011;\n    parameter SLLV = 6'b000100;\n    parameter SRLV = 6'b000110;\n    parameter SRAV = 6'b000111;\n    parameter JR = 6'b001000;\n    \n    parameter LUI = 6'b001111;\n      \n    \n    wire signed [31:0] a_signed;\n    wire signed [31:0] b_signed;\n    \n  \n    reg [32:0] res;\n    \n    \n    assign a_signed = a;\n    assign b_signed = b;\n    assign r = res[31:0];\n    \n    assign flag = (aluc == SLT || aluc == SLTU) ? ((aluc == SLT) ? (a_signed < b_signed) : (a < b)) : 1'bz; \n    assign zero = (res == 32'b0) ? 1'b1 : 1'b0;\n    \n    always @ (a or b or aluc)\n    begin\n        case(aluc)\n            ADD: begin\n                res <= a_signed + b_signed;\n            end\n            ADDU: begin\n                res <= a + b;\n            end\n            SUB: begin \n                res <= a_signed - b_signed;\n            end\n            SUBU: begin \n                res <= a - b;\n            end\n            AND: begin\n                res <= a & b;\n            end\n            OR: begin\n                res <= a | b;\n            end\n            XOR: begin\n                res <= a ^ b;\n            end\n            NOR: begin\n                res <= ~(a | b);\n            end\n            SLT: begin\n                res <= a_signed < b_signed ? 1 : 0;\n            end\n            SLTU: begin\n                res <= a < b ? 1 : 0;\n            end\n            SLL: begin\n                res <= b << a;\n            end\n            SRL: begin\n                res <= b >> a;\n            end\n            SRA: begin\n                res <= b_signed >>> a_signed;\n            end\n            SLLV: begin\n                res <= b << a[4:0];\n            end\n            SRLV: begin\n                res <= b >> a[4:0];\n            end\n            SRAV: begin\n                res <= b_signed >>> a_signed[4:0];\n            end\n            LUI: begin\n                res <= {a[15:0], 16'h0000};\n            end\n            default:\n            begin\n                res <= 32'bz;\n            end\n        endcase\n    end\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "alu",
+      "rtllm",
+      "rtllm2_alu"
+    ]
+  },
+  {
+    "id": "ve_Prob001_zero",
+    "name": "zero",
+    "module_name": "zero",
+    "source": "NVIDIA VerilogEval",
+    "category": "VerilogEval",
+    "spec": "# Tên module: zero\n\n## Nguồn đề bài: NVIDIA VerilogEval / ve_Prob001_zero\n\n## 1. Danh sách cổng (Ports):\n- output wire zero          : Tín hiệu ra zero\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm VerilogEval và được chuyển thể từ benchmark NVIDIA VerilogEval.\n- Tóm tắt: mạch tổ hợp nhận 0 ngõ vào và tạo 1 ngõ ra theo quan hệ logic được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- The module should always outputs a LOW.\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "module zero (\n  output zero\n);\n\n  assign zero = 1'b0;\n\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "zero",
+      "verilogeval",
+      "ve_prob001_zero"
+    ]
+  },
+  {
+    "id": "ve_Prob005_notgate",
+    "name": "notgate",
+    "module_name": "notgate",
+    "source": "NVIDIA VerilogEval",
+    "category": "VerilogEval",
+    "spec": "# Tên module: notgate\n\n## Nguồn đề bài: NVIDIA VerilogEval / ve_Prob005_notgate\n\n## 1. Danh sách cổng (Ports):\n- input  wire in            : Tín hiệu vào in\n- output wire out           : Tín hiệu ra out\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm VerilogEval và được chuyển thể từ benchmark NVIDIA VerilogEval.\n- Tóm tắt: mạch tổ hợp nhận 1 ngõ vào và tạo 1 ngõ ra theo quan hệ logic được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- The module should implement a NOT gate.\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "module notgate (\n  input in,\n  output out\n);\n\n  assign out = ~in;\n\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "notgate",
+      "verilogeval",
+      "ve_prob005_notgate"
+    ]
+  },
+  {
+    "id": "ve_Prob009_popcount3",
+    "name": "popcount3",
+    "module_name": "popcount3",
+    "source": "NVIDIA VerilogEval",
+    "category": "VerilogEval",
+    "spec": "# Tên module: popcount3\n\n## Nguồn đề bài: NVIDIA VerilogEval / ve_Prob009_popcount3\n\n## 1. Danh sách cổng (Ports):\n- input  wire [2:0] in      : Tín hiệu vào in [2:0]\n- output wire [1:0] out     : Tín hiệu ra out [1:0]\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm VerilogEval và được chuyển thể từ benchmark NVIDIA VerilogEval.\n- Tóm tắt: mạch tổ hợp nhận 1 ngõ vào và tạo 1 ngõ ra theo quan hệ logic được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- The module should implement a \"population count\" circuit that counts the number of '1's in the input vector.\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "module popcount3 (\n  input [2:0] in,\n  output [1:0] out\n);\n\n  assign out = in[0]+in[1]+in[2];\n\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "popcount3",
+      "verilogeval",
+      "ve_prob009_popcount3"
+    ]
+  },
+  {
+    "id": "ve_Prob013_m2014_q4e",
+    "name": "m2014_q4e",
+    "module_name": "m2014_q4e",
+    "source": "NVIDIA VerilogEval",
+    "category": "VerilogEval",
+    "spec": "# Tên module: m2014_q4e\n\n## Nguồn đề bài: NVIDIA VerilogEval / ve_Prob013_m2014_q4e\n\n## 1. Danh sách cổng (Ports):\n- input  wire in1           : Toán hạng / tín hiệu vào in1\n- input  wire in2           : Toán hạng / tín hiệu vào in2\n- output logic out          : Tín hiệu ra out\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm VerilogEval và được chuyển thể từ benchmark NVIDIA VerilogEval.\n- Tóm tắt: mạch tổ hợp nhận 2 ngõ vào và tạo 1 ngõ ra theo quan hệ logic được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- The module should implement a 2-input NOR gate.\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "module m2014_q4e (\n  input in1,\n  input in2,\n  output logic out\n);\n\n  assign out = ~(in1 | in2);\n\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "m2014_q4e",
+      "verilogeval",
+      "ve_prob013_m2014_q4e"
+    ]
+  },
+  {
+    "id": "ve_Prob017_mux2to1v",
+    "name": "mux2to1v",
+    "module_name": "mux2to1v",
+    "source": "NVIDIA VerilogEval",
+    "category": "VerilogEval",
+    "spec": "# Tên module: mux2to1v\n\n## Nguồn đề bài: NVIDIA VerilogEval / ve_Prob017_mux2to1v\n\n## 1. Danh sách cổng (Ports):\n- input  wire [99:0] a      : Toán hạng / tín hiệu vào a [99:0]\n- input  wire [99:0] b      : Toán hạng / tín hiệu vào b [99:0]\n- input  wire sel           : Tín hiệu chọn kênh\n- output wire [99:0] out    : Tín hiệu ra out [99:0]\n\n## 2. Hoạt động logic:\n- Mạch thuộc nhóm VerilogEval và được chuyển thể từ benchmark NVIDIA VerilogEval.\n- Tóm tắt: mạch tổ hợp nhận 3 ngõ vào và tạo 1 ngõ ra theo quan hệ logic được mô tả trong phần đặc tả gốc bên dưới.\n- Đặc tả chi tiết (nguyên văn từ benchmark):\n- The module should implement a 2-1 multiplexer. When sel=0, choose a. When sel=1, choose b.\n- Thiết kế tham chiếu đã được thẩm định PASS 100% bằng ModelSim.",
+    "ports": [],
+    "golden_rtl": "module mux2to1v (\n  input [99:0] a,\n  input [99:0] b,\n  input sel,\n  output [99:0] out\n);\n\n  assign out = sel ? b : a;\n\nendmodule",
+    "golden_tb": "",
+    "keywords": [
+      "mux2to1v",
+      "verilogeval",
+      "ve_prob017_mux2to1v"
+    ]
+  }
+]

@@ -45,6 +45,7 @@ module tb_decoder_3to8;
         a = 3'd0;
         en = 1'd0;
         #22;
+        // [Boundary Region: mode_contrast] Mode-Contrast / Alternating Bit Pattern - Enable toggle / alternating code contrast
         en = 1'b0;
         a = 3'd1;
         #10;
@@ -57,6 +58,7 @@ module tb_decoder_3to8;
             $display("  [FAIL] Decoder active when disabled");
         end
         en = 1'b1;
+        // [Boundary Region: zero_min] Minimum / Zero Baseline - Code 0 one-hot LSB
         a = 3'd0;
         #10;
         total_tests = total_tests + 1;
@@ -67,6 +69,7 @@ module tb_decoder_3to8;
             failed_tests = failed_tests + 1;
             $display("  [FAIL] Decoder in=0 mismatch");
         end
+        // [Boundary Region: interior] Interior Nominal Operating Point - Interior one-hot decoder sweep
         a = 3'd1;
         #10;
         total_tests = total_tests + 1;
@@ -97,6 +100,7 @@ module tb_decoder_3to8;
             failed_tests = failed_tests + 1;
             $display("  [FAIL] Decoder in=3 mismatch");
         end
+        // [Boundary Region: signed_edge] Signed-Edge / Overflow & Wraparound - MSB-boundary code 4
         a = 3'd4;
         #10;
         total_tests = total_tests + 1;
@@ -127,6 +131,7 @@ module tb_decoder_3to8;
             failed_tests = failed_tests + 1;
             $display("  [FAIL] Decoder in=6 mismatch");
         end
+        // [Boundary Region: upper_max] Upper Saturation / Max Boundary - Max code 7 one-hot MSB
         a = 3'd7;
         #10;
         total_tests = total_tests + 1;

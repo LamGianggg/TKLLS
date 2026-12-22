@@ -1,0 +1,52 @@
+{
+  "D_full/rtllm1_adder_16bit": {
+    "chars": 1849,
+    "extract_ok": false,
+    "secs": 152.1
+  },
+  "D_full/rtllm1_adder_8bit": {
+    "chars": 2289,
+    "extract_ok": false,
+    "secs": 121.2
+  },
+  "D_full/rtllm1_signal_generator": {
+    "chars": 2376,
+    "extract_ok": false,
+    "secs": 93.1
+  },
+  "D_full/rtllm2_JC_counter": {
+    "chars": 2959,
+    "extract_ok": false,
+    "secs": 90.5
+  },
+  "D_full/rtllm2_alu": {
+    "chars": 1830,
+    "extract_ok": false,
+    "secs": 102.7
+  },
+  "D_full/ve_Prob001_zero": {
+    "chars": 1727,
+    "extract_ok": false,
+    "secs": 84.8
+  },
+  "D_full/ve_Prob005_notgate": {
+    "chars": 1710,
+    "extract_ok": true,
+    "secs": 62.7
+  },
+  "D_full/ve_Prob009_popcount3": {
+    "chars": 2080,
+    "extract_ok": false,
+    "secs": 133.3
+  },
+  "D_full/ve_Prob013_m2014_q4e": {
+    "chars": 2108,
+    "extract_ok": false,
+    "secs": 127.7
+  },
+  "D_full/ve_Prob017_mux2to1v": {
+    "chars": 1213,
+    "extract_ok": false,
+    "secs": 80.9
+  }
+}

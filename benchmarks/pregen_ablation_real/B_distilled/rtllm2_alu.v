@@ -1,0 +1,4 @@
+### VerilogDB Base-NeuralAI (IEEE 1364-2001 Synthesizable Standard)
+
+--- Luervien Thanh Dien Mo Ta (RF-AST): Lu Phần cứng thư viện IP-StandardCell RTL-BaseVersion: {LuHienTat: 100%} | {TienToCauHoi: 0.00001} | {ChuaLai: 100%} | {TienTo: 1.000} | {LanXe: 0} | {LaiDo: 0} | {TienTieuChi: {r, zero, carry, negative, overflow, flag} == 65535} | {TienTieuChi: {r, zero, carry, negative, overflow, flag} == 65535} | {TienTieuChi: {r, zero, carry, negative, overflow, flag} == 65535}
+--- Luervien: Tien to 100% các cổng: `a`, `b`, `aluc`, `r`, `zero`, `carry`, `negative`, `overflow`, `flag`. Luong dat: 100% gom to 100% doan, chua xay doi theo, chua tranhieu.

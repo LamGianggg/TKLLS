@@ -1,0 +1,74 @@
+{
+  "meta": {
+    "benchmark": "D:\\TKLLS\\benchmarks\\ablation_eval.json",
+    "n_tasks": 1,
+    "backend": "pytorch",
+    "adapter": "models/qwen2.5_3b_verilog_dpo",
+    "decontaminate": false,
+    "decontamination_removed": null,
+    "use_self_tb": false,
+    "max_retries": 3,
+    "generated_at": "2026-12-22 10:06:34"
+  },
+  "summary": {
+    "A_base": {
+      "n_tasks": 0,
+      "gen_ok": "0/0 (n/a)",
+      "valid_extraction": "0/0 (n/a)",
+      "lint_clean": "0/0 (n/a)",
+      "evaluated_with_tb": 0,
+      "tb_sources": [],
+      "pass_at_1": "0/0 (n/a)",
+      "final_pass": "0/0 (n/a)"
+    },
+    "B_distilled": {
+      "n_tasks": 1,
+      "gen_ok": "0/1 (0.0%)",
+      "valid_extraction": "0/1 (0.0%)",
+      "lint_clean": "0/0 (n/a)",
+      "evaluated_with_tb": 0,
+      "tb_sources": [],
+      "pass_at_1": "0/0 (n/a)",
+      "final_pass": "0/0 (n/a)"
+    },
+    "C_distilled_rag": {
+      "n_tasks": 0,
+      "gen_ok": "0/0 (n/a)",
+      "valid_extraction": "0/0 (n/a)",
+      "lint_clean": "0/0 (n/a)",
+      "evaluated_with_tb": 0,
+      "tb_sources": [],
+      "pass_at_1": "0/0 (n/a)",
+      "final_pass": "0/0 (n/a)"
+    },
+    "D_full": {
+      "n_tasks": 0,
+      "gen_ok": "0/0 (n/a)",
+      "valid_extraction": "0/0 (n/a)",
+      "lint_clean": "0/0 (n/a)",
+      "evaluated_with_tb": 0,
+      "tb_sources": [],
+      "pass_at_1": "0/0 (n/a)",
+      "final_pass": "0/0 (n/a)"
+    }
+  },
+  "records": [
+    {
+      "task_id": "rtllm1_adder_16bit",
+      "module": "adder_16bit",
+      "source": "HKUST RTLLM",
+      "category": "RTLLM",
+      "config": "B_distilled",
+      "gen_ok": false,
+      "valid_extraction": false,
+      "lint_clean": null,
+      "tb_source": "none",
+      "pass_at_1": null,
+      "final_pass": null,
+      "sim_stage": null,
+      "gen_error": "ModuleNotFoundError: No module named 'torch'",
+      "eval_time_s": 0.0,
+      "rag_context_chars": 0
+    }
+  ]
+}
