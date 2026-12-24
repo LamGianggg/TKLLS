@@ -257,6 +257,8 @@ class RTLGenerator:
             TepKetQua = self.generate_decoder(VanBanSpec, TenModule, DanhSachCong)
         else:
             TepKetQua = None
+            self.last_generation_warning = ""
+            self.last_generation_mode = "template"
             try:
                 from rag_adapter import RAGTemplateAdapter
                 adapter = RAGTemplateAdapter(min_score=0.35, vector_backend="lsa")
@@ -268,6 +270,7 @@ class RTLGenerator:
                 )
                 if rag_code:
                     TepKetQua = self._write_verilog(f"{TenModule}.v", rag_code)
+                    self.last_generation_mode = "rag_adapted"
                     print(
                         f" -> [RAG Adapter]: Da thich nghi mau '{rag_meta.get('source_name')}' "
                         f"(score={rag_meta.get('score')}) thanh '{TenModule}.v'!"
@@ -275,6 +278,14 @@ class RTLGenerator:
             except Exception as _rag_exc:
                 print(f" -> [RAG Adapter]: Bo qua ({_rag_exc}), chuyen ve generic.")
             if not TepKetQua:
+                self.last_generation_mode = "generic_fallback"
+                self.last_generation_warning = (
+                    f"Chế độ thuần Offline (không LLM): Đề bài '{TenModule}' chưa khớp "
+                    f"template chuyên biệt và không tìm thấy mẫu tương đồng >= 0.35 trong "
+                    f"hardware_db.json. Hệ thống chỉ tạo khung generic tham khảo — để suy luận "
+                    f"thuật toán mới/phức tạp, hãy bật Cloud API hoặc GPU Server 14B."
+                )
+                print(f" -> [CANH BAO OFFLINE]: {self.last_generation_warning}")
                 TepKetQua = self.generate_generic_module(TenModule, VanBanSpec, DanhSachCong)
 
         # Bước 3: Ép buộc danh sách cổng Verilog khớp 100% với đặc tả (bổ sung cổng thiếu / cô lập cổng thừa)
