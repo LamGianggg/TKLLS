@@ -264,6 +264,18 @@ def _sync_generate_diagrams(
     sim_dir = os.path.join(PROJECT_ROOT, "sim")
     vcd_path = find_vcd_path(sim_dir, module_name, tb_path=tb_path or None)
     waveform_data = parse_vcd(vcd_path) if vcd_path else {"timescale": "1ns", "end_time": 0, "signals": []}
+    vcd_delta = None
+    if vcd_path:
+        try:
+            from vcd_inspector import inspect_vcd_delta
+            job_rec = get_job(job_id) or {}
+            vcd_delta = inspect_vcd_delta(
+                vcd_path,
+                sim_log=job_rec.get("sim_log", ""),
+                window_steps=6,
+            )
+        except Exception:
+            vcd_delta = None
 
     bdf_path = ""
     try:
@@ -287,6 +299,7 @@ def _sync_generate_diagrams(
         mermaid_block=mermaid_block,
         mermaid_fsm=mermaid_fsm,
         waveform_data=waveform_data,
+        vcd_delta=vcd_delta,
         vcd_path=vcd_path,
         bdf_path=bdf_path or "",
         verilog_code=verilog_code,

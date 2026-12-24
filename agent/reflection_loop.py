@@ -560,6 +560,8 @@ class ReflectionAgent:
             "error_signature": error_signature,
             "matched_card": top_card,
             "backward_slice": "",
+            "t_fail": None,
+            "vcd_delta": "",
         }
 
         if GiaiDoan == "compile":
@@ -596,6 +598,25 @@ class ReflectionAgent:
                     ChanDoan["backward_slice"] = extract_backward_slice(rtl_src, slice_target, max_hops=3)
             except OSError:
                 pass
+
+        # Đính kèm bảng VCD Delta quanh T_fail (nhẹ RAM, Python thuần) khi có file .vcd
+        try:
+            from vcd_inspector import extract_fail_timestamp, inspect_vcd_delta
+            ChanDoan["t_fail"] = extract_fail_timestamp(NhatKy)
+            vcd_cand = KetQuaChay.get("vcd_path") if isinstance(KetQuaChay, dict) else None
+            if not vcd_cand and file_target:
+                base_stem = os.path.splitext(os.path.basename(file_target))[0].replace("tb_", "")
+                sim_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sim")
+                guess_vcd = os.path.join(sim_dir, f"{base_stem}.vcd")
+                if os.path.exists(guess_vcd):
+                    vcd_cand = guess_vcd
+            if vcd_cand and os.path.exists(vcd_cand):
+                delta = inspect_vcd_delta(vcd_cand, sim_log=NhatKy, t_fail=ChanDoan["t_fail"], window_steps=6)
+                ChanDoan["vcd_delta"] = delta.get("table_text", "")
+                if ChanDoan["t_fail"] is None:
+                    ChanDoan["t_fail"] = delta.get("t_fail")
+        except Exception:
+            pass
 
         return ChanDoan
 
