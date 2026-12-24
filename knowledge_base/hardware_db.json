@@ -290150,5 +290150,314 @@
       "flywheel",
       "sequential"
     ]
+  },
+  {
+    "id": "vdb_core_pulse_detector",
+    "name": "pulse_detector",
+    "module_name": "pulse_detector",
+    "source": "VerilogDB Curated Core",
+    "category": "Control / Sequential",
+    "spec": "Mạch phát hiện cạnh lên (rising-edge pulse detector) đồng bộ tại cạnh lên clk, reset đồng bộ rst=1 đưa prev_d và pulse_out về 0. Xuất xung 1 chu kỳ khi tín hiệu vào chuyển từ 0 lên 1.",
+    "spec_vi": "Mạch phát hiện cạnh lên (pulse detector) đồng bộ tại cạnh lên clk, reset đồng bộ rst=1 đưa prev_d và pulse_out về 0. Khi din chuyển từ 0 lên 1 thì xuất pulse_out=1 đúng 1 chu kỳ.",
+    "ports": [
+      {
+        "name": "clk",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "rst",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "din",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "pulse_out",
+        "direction": "output",
+        "width": 1
+      }
+    ],
+    "has_parameters": false,
+    "is_sequential": true,
+    "clock_edge": "posedge",
+    "reset_type": "sync_high",
+    "iverilog_verified": true,
+    "quartus_verified": false,
+    "golden_rtl": "module pulse_detector(\n    input wire clk,\n    input wire rst,\n    input wire din,\n    output reg pulse_out\n);\n    reg prev_d;\n    always @(posedge clk) begin\n        if (rst) begin\n            prev_d <= 1'b0;\n            pulse_out <= 1'b0;\n        end else begin\n            prev_d <= din;\n            pulse_out <= din & (~prev_d);\n        end\n    end\nendmodule\n",
+    "golden_tb": "",
+    "keywords": [
+      "pulse_detector",
+      "pulse",
+      "edge",
+      "rising",
+      "phát",
+      "hiện",
+      "xung",
+      "cạnh",
+      "lên",
+      "sequential",
+      "sync_high"
+    ],
+    "code_sha256": "3d5de18f076b368ac13c1de41fb80074c9cb4218899b206627adcd69635710f3"
+  },
+  {
+    "id": "vdb_core_sipo_4bit",
+    "name": "sipo_4bit",
+    "module_name": "sipo_4bit",
+    "source": "VerilogDB Curated Core",
+    "category": "Datapath / Shift Register",
+    "spec": "Thanh ghi dịch nối tiếp sang song song 4-bit (SIPO) đồng bộ tại cạnh lên clk, reset đồng bộ rst=1 đưa q về 0. Khi en=1 dịch trái đưa sin vào bit thấp nhất.",
+    "spec_vi": "Thanh ghi dịch nối tiếp sang song song 4-bit (SIPO) tại cạnh lên clk, reset đồng bộ rst=1 đưa q[3:0] về 0; khi en=1 dịch trái q <= {q[2:0], sin}, en=0 giữ nguyên.",
+    "ports": [
+      {
+        "name": "clk",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "rst",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "en",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "sin",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "q",
+        "direction": "output",
+        "width": 4
+      }
+    ],
+    "has_parameters": false,
+    "is_sequential": true,
+    "clock_edge": "posedge",
+    "reset_type": "sync_high",
+    "iverilog_verified": true,
+    "quartus_verified": false,
+    "golden_rtl": "module sipo_4bit(\n    input wire clk,\n    input wire rst,\n    input wire en,\n    input wire sin,\n    output reg [3:0] q\n);\n    always @(posedge clk) begin\n        if (rst)\n            q <= 4'd0;\n        else if (en)\n            q <= {q[2:0], sin};\n    end\nendmodule\n",
+    "golden_tb": "",
+    "keywords": [
+      "sipo",
+      "sipo_4bit",
+      "shift",
+      "register",
+      "thanh",
+      "ghi",
+      "dịch",
+      "nối",
+      "tiếp",
+      "song",
+      "sequential",
+      "sync_high"
+    ],
+    "code_sha256": "fd4ad73cda2acf86de2925094263536f29178c14b31ae2633065b8b5357cf06e"
+  },
+  {
+    "id": "vdb_core_universal_shift_reg4",
+    "name": "shift_reg_universal",
+    "module_name": "shift_reg_universal",
+    "source": "VerilogDB Curated Core",
+    "category": "Datapath / Shift Register",
+    "spec": "Thanh ghi dịch đa năng 4-bit (Universal Shift Register) đồng bộ tại cạnh lên clk, reset đồng bộ rst=1 đưa q về 0. mode[1:0]: 00 giữ nguyên, 01 dịch phải, 10 dịch trái, 11 nạp song song data_in.",
+    "spec_vi": "Thanh ghi dịch đa năng 4-bit tại cạnh lên clk, reset đồng bộ rst=1 đưa q về 0. mode: 00 giữ nguyên, 01 dịch phải (sin_r), 10 dịch trái (sin_l), 11 nạp song song data_in.",
+    "ports": [
+      {
+        "name": "clk",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "rst",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "mode",
+        "direction": "input",
+        "width": 2
+      },
+      {
+        "name": "sin_r",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "sin_l",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "data_in",
+        "direction": "input",
+        "width": 4
+      },
+      {
+        "name": "q",
+        "direction": "output",
+        "width": 4
+      }
+    ],
+    "has_parameters": false,
+    "is_sequential": true,
+    "clock_edge": "posedge",
+    "reset_type": "sync_high",
+    "iverilog_verified": true,
+    "quartus_verified": false,
+    "golden_rtl": "module shift_reg_universal(\n    input wire clk,\n    input wire rst,\n    input wire [1:0] mode,\n    input wire sin_r,\n    input wire sin_l,\n    input wire [3:0] data_in,\n    output reg [3:0] q\n);\n    always @(posedge clk) begin\n        if (rst) begin\n            q <= 4'd0;\n        end else begin\n            case (mode)\n                2'b00: q <= q;\n                2'b01: q <= {sin_r, q[3:1]};\n                2'b10: q <= {q[2:0], sin_l};\n                2'b11: q <= data_in;\n                default: q <= q;\n            endcase\n        end\n    end\nendmodule\n",
+    "golden_tb": "",
+    "keywords": [
+      "shift_reg_universal",
+      "universal",
+      "shift",
+      "thanh",
+      "ghi",
+      "dịch",
+      "đa",
+      "năng",
+      "sequential",
+      "sync_high"
+    ],
+    "code_sha256": "7fd40eda17131ff75d6c71fd28d4360de738b48a2e7e42e0708f6af0147fc040"
+  },
+  {
+    "id": "vdb_core_shift_add_mul4",
+    "name": "nhan_cong_dich_phai_4bit",
+    "module_name": "nhan_cong_dich_phai_4bit",
+    "source": "VerilogDB Curated Core",
+    "category": "Arithmetic / Multi-Cycle",
+    "spec": "Mạch nhân cộng dịch phải không dấu 4-bit x 4-bit đồng bộ tại cạnh lên clk, giao thức start/done trong đúng 4 chu kỳ. Không khai báo biến trong khối begin...end không tên (chuẩn Verilog-2001).",
+    "spec_vi": "Mạch nhân cộng dịch phải không dấu 4-bit (nhan_cong_dich_phai_4bit) theo clk, reset đồng bộ rst=1; khi start=1 nhân hai số 4-bit a, b trong 4 chu kỳ rồi xuất product[7:0] và bật done=1.",
+    "ports": [
+      {
+        "name": "clk",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "rst",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "start",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "a",
+        "direction": "input",
+        "width": 4
+      },
+      {
+        "name": "b",
+        "direction": "input",
+        "width": 4
+      },
+      {
+        "name": "product",
+        "direction": "output",
+        "width": 8
+      },
+      {
+        "name": "done",
+        "direction": "output",
+        "width": 1
+      }
+    ],
+    "has_parameters": false,
+    "is_sequential": true,
+    "clock_edge": "posedge",
+    "reset_type": "sync_high",
+    "iverilog_verified": true,
+    "quartus_verified": false,
+    "golden_rtl": "module nhan_cong_dich_phai_4bit(\n    input wire clk,\n    input wire rst,\n    input wire start,\n    input wire [3:0] a,\n    input wire [3:0] b,\n    output reg [7:0] product,\n    output reg done\n);\n    reg busy;\n    reg [1:0] cnt;\n    reg [7:0] acc;\n    reg [3:0] m_reg;\n    reg [4:0] sum;\n    reg [7:0] next_acc;\n\n    always @(posedge clk) begin\n        if (rst) begin\n            busy <= 1'b0;\n            cnt <= 2'd0;\n            acc <= 8'd0;\n            m_reg <= 4'd0;\n            product <= 8'd0;\n            done <= 1'b0;\n        end else if (!busy) begin\n            done <= 1'b0;\n            if (start) begin\n                m_reg <= a;\n                acc <= {4'd0, b};\n                cnt <= 2'd0;\n                busy <= 1'b1;\n            end\n        end else begin\n            sum = acc[0] ? ({1'b0, acc[7:4]} + {1'b0, m_reg}) : {1'b0, acc[7:4]};\n            next_acc = {sum, acc[3:1]};\n            acc <= next_acc;\n            if (cnt == 2'd3) begin\n                busy <= 1'b0;\n                product <= next_acc;\n                done <= 1'b1;\n            end else begin\n                cnt <= cnt + 2'd1;\n            end\n        end\n    end\nendmodule\n",
+    "golden_tb": "",
+    "keywords": [
+      "nhan_cong_dich_phai_4bit",
+      "nhân",
+      "cộng",
+      "dịch",
+      "phải",
+      "shift",
+      "add",
+      "multiplier",
+      "start",
+      "done",
+      "sequential",
+      "sync_high"
+    ],
+    "code_sha256": "a8fdf6e78f14515d2d11b2e0b2e1840b2adcc4af12610178cb7e045ce94633cc"
+  },
+  {
+    "id": "vdb_core_single_port_ram_16x8",
+    "name": "single_port_ram",
+    "module_name": "single_port_ram",
+    "source": "VerilogDB Curated Core",
+    "category": "Memory",
+    "spec": "Bộ nhớ RAM đơn cổng đồng bộ (write-first) 16 x 8-bit tại cạnh lên clk, reset đồng bộ rst=1 đưa dout về 0. Khi we=1 ghi mem[addr]<=din và xuất dout<=din; khi we=0 đọc dout<=mem[addr].",
+    "spec_vi": "RAM đơn cổng đồng bộ write-first 16 phần tử 8-bit tại cạnh lên clk, reset đồng bộ rst=1 đưa dout về 0. Vào: clk, rst, we, addr[3:0], din[7:0]; ra: dout[7:0].",
+    "ports": [
+      {
+        "name": "clk",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "rst",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "we",
+        "direction": "input",
+        "width": 1
+      },
+      {
+        "name": "addr",
+        "direction": "input",
+        "width": 4
+      },
+      {
+        "name": "din",
+        "direction": "input",
+        "width": 8
+      },
+      {
+        "name": "dout",
+        "direction": "output",
+        "width": 8
+      }
+    ],
+    "has_parameters": false,
+    "is_sequential": true,
+    "clock_edge": "posedge",
+    "reset_type": "sync_high",
+    "iverilog_verified": true,
+    "quartus_verified": false,
+    "golden_rtl": "module single_port_ram(\n    input wire clk,\n    input wire rst,\n    input wire we,\n    input wire [3:0] addr,\n    input wire [7:0] din,\n    output reg [7:0] dout\n);\n    reg [7:0] mem [0:15];\n    always @(posedge clk) begin\n        if (rst) begin\n            dout <= 8'd0;\n        end else if (we) begin\n            mem[addr] <= din;\n            dout <= din;\n        end else begin\n            dout <= mem[addr];\n        end\n    end\nendmodule\n",
+    "golden_tb": "",
+    "keywords": [
+      "ram",
+      "single_port_ram",
+      "memory",
+      "bộ",
+      "nhớ",
+      "synchronous",
+      "write",
+      "read",
+      "sync_high"
+    ],
+    "code_sha256": "216c8bb4f8acafc53ea2da3d38c84715b883d854452d2eedf3c3e4b97be1ba45"
   }
 ]

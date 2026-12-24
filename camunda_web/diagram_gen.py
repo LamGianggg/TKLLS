@@ -26,12 +26,13 @@ def _count_netlist_cells(json_path: str) -> int:
 def generate_logic_svg(
     verilog_path: str,
     top_module: Optional[str] = None,
-    max_gate_cells: int = 200,
+    max_gate_cells: int = 120,
 ) -> Tuple[str, str]:
     """
     Convert a Verilog file into a Logic Schematic SVG using Yosys + netlistsvg.
     Maps small/medium circuits down to IEEE logic gates (AND/OR/NOT/XOR/NAND/NOR/DFF)
-    and automatically falls back to RTL operator blocks if gate count exceeds max_gate_cells.
+    and automatically falls back to RTL operator blocks if gate count exceeds max_gate_cells
+    or if rendering times out on low-CPU environments (e.g. Render Free).
     Returns (svg_text, error_message).
     """
     tools = setup_eda_path()
@@ -44,6 +45,39 @@ def generate_logic_svg(
         return "", "netlistsvg not found on PATH."
     if not verilog_path or not os.path.exists(verilog_path):
         return "", f"Verilog file not found: {verilog_path}"
+
+    def _run_rtl_yosys(base_prefix: str, rtl_json: str) -> Tuple[bool, str]:
+        rtl_esc = rtl_json.replace("\\", "/")
+        rtl_script = base_prefix + f'write_json "{rtl_esc}"'
+        try:
+            proc_rtl = subprocess.run(
+                [yosys_bin, "-q", "-p", rtl_script],
+                capture_output=True,
+                text=True,
+                timeout=35,
+            )
+        except subprocess.TimeoutExpired:
+            return False, "Yosys RTL synthesis timed out."
+        if proc_rtl.returncode != 0 or not os.path.exists(rtl_json):
+            err = (proc_rtl.stderr or proc_rtl.stdout or "Yosys synthesis failed").strip()
+            return False, f"Yosys error: {err[:600]}"
+        return True, ""
+
+    def _run_netlistsvg(json_path: str, svg_path: str, timeout_s: int = 25) -> Tuple[bool, str, bool]:
+        try:
+            proc_svg = subprocess.run(
+                [netlistsvg_bin, json_path, "-o", svg_path],
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                shell=netlistsvg_bin.lower().endswith((".cmd", ".bat")),
+            )
+        except subprocess.TimeoutExpired:
+            return False, f"netlistsvg timed out after {timeout_s}s.", True
+        if proc_svg.returncode != 0 or not os.path.exists(svg_path):
+            err = (proc_svg.stderr or proc_svg.stdout or "netlistsvg failed").strip()
+            return False, f"netlistsvg error: {err[:600]}", False
+        return True, "", False
 
     with tempfile.TemporaryDirectory() as tmpdir:
         gate_json = os.path.join(tmpdir, "gate.json")
@@ -64,59 +98,62 @@ def generate_logic_svg(
             base_prefix
             + f'techmap; opt; abc -g AND,OR,XOR,NAND,NOR,XNOR; opt_clean; write_json "{gate_esc}"'
         )
-        proc_gate = subprocess.run(
-            [yosys_bin, "-q", "-p", gate_script],
-            capture_output=True,
-            text=True,
-            timeout=45,
-        )
-        if proc_gate.returncode == 0 and os.path.exists(gate_json):
-            gate_cells = _count_netlist_cells(gate_json)
-            if 0 < gate_cells <= max_gate_cells:
-                selected_json = gate_json
-        else:
-            last_err = (proc_gate.stderr or proc_gate.stdout or "").strip()
-            # Tier 2: Only if ABC failed/unavailable, try techmap-only mapping
-            tech_esc = tech_json.replace("\\", "/")
-            tech_script = base_prefix + f'techmap; opt; opt_clean; write_json "{tech_esc}"'
-            proc_tech = subprocess.run(
-                [yosys_bin, "-q", "-p", tech_script],
+        try:
+            proc_gate = subprocess.run(
+                [yosys_bin, "-q", "-p", gate_script],
                 capture_output=True,
                 text=True,
-                timeout=45,
+                timeout=35,
             )
-            if proc_tech.returncode == 0 and os.path.exists(tech_json):
-                tech_cells = _count_netlist_cells(tech_json)
-                if 0 < tech_cells <= max_gate_cells:
-                    selected_json = tech_json
+            if proc_gate.returncode == 0 and os.path.exists(gate_json):
+                gate_cells = _count_netlist_cells(gate_json)
+                if 0 < gate_cells <= max_gate_cells:
+                    selected_json = gate_json
             else:
-                last_err = (proc_tech.stderr or proc_tech.stdout or last_err).strip()
+                last_err = (proc_gate.stderr or proc_gate.stdout or "").strip()
+                # Tier 2: Only if ABC failed/unavailable, try techmap-only mapping
+                tech_esc = tech_json.replace("\\", "/")
+                tech_script = base_prefix + f'techmap; opt; opt_clean; write_json "{tech_esc}"'
+                try:
+                    proc_tech = subprocess.run(
+                        [yosys_bin, "-q", "-p", tech_script],
+                        capture_output=True,
+                        text=True,
+                        timeout=35,
+                    )
+                    if proc_tech.returncode == 0 and os.path.exists(tech_json):
+                        tech_cells = _count_netlist_cells(tech_json)
+                        if 0 < tech_cells <= max_gate_cells:
+                            selected_json = tech_json
+                    else:
+                        last_err = (proc_tech.stderr or proc_tech.stdout or last_err).strip()
+                except subprocess.TimeoutExpired:
+                    last_err = "Yosys techmap timed out."
+        except subprocess.TimeoutExpired:
+            last_err = "Yosys gate-level mapping timed out."
 
         # Tier 3: Clean RTL operator-block fallback for >max_gate_cells circuits or mapping failure
         if not selected_json:
-            rtl_esc = rtl_json.replace("\\", "/")
-            rtl_script = base_prefix + f'write_json "{rtl_esc}"'
-            proc_rtl = subprocess.run(
-                [yosys_bin, "-q", "-p", rtl_script],
-                capture_output=True,
-                text=True,
-                timeout=45,
-            )
-            if proc_rtl.returncode != 0 or not os.path.exists(rtl_json):
-                err = (proc_rtl.stderr or proc_rtl.stdout or last_err or "Yosys synthesis failed").strip()
-                return "", f"Yosys error: {err[:600]}"
+            ok_rtl, err_rtl = _run_rtl_yosys(base_prefix, rtl_json)
+            if not ok_rtl:
+                return "", err_rtl or last_err or "Yosys synthesis failed"
             selected_json = rtl_json
 
-        proc_svg = subprocess.run(
-            [netlistsvg_bin, selected_json, "-o", svg_path],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            shell=netlistsvg_bin.lower().endswith((".cmd", ".bat")),
-        )
-        if proc_svg.returncode != 0 or not os.path.exists(svg_path):
-            err = (proc_svg.stderr or proc_svg.stdout or "netlistsvg failed").strip()
-            return "", f"netlistsvg error: {err[:600]}"
+        ok_svg, err_svg, timed_out = _run_netlistsvg(selected_json, svg_path, timeout_s=25)
+        if not ok_svg and selected_json != rtl_json:
+            # Automatic fallback: if gate/tech SVG rendering fails or times out, retry with compact rtl.json
+            ok_rtl, err_rtl = (
+                (True, "") if os.path.exists(rtl_json) else _run_rtl_yosys(base_prefix, rtl_json)
+            )
+            if ok_rtl:
+                ok_svg, err_svg, timed_out = _run_netlistsvg(rtl_json, svg_path, timeout_s=25)
+            else:
+                err_svg = err_rtl or err_svg
+
+        if not ok_svg:
+            if timed_out:
+                return "", "SVG rendering timed out; RTL/Testbench/Waveform remain available."
+            return "", err_svg
 
         with open(svg_path, "r", encoding="utf-8", errors="replace") as f:
             svg_text = f.read()

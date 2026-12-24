@@ -626,6 +626,171 @@ endmodule
         for edge in ("S0 --> S1", "S1 --> S2", "S2 --> S3", "S3 --> S_UNLOCK", "S3 --> S0"):
             self.assertIn(edge, mmd_lock)
 
+    def test_diagram_gen_timeout_falls_back_to_rtl_json(self):
+        import json
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        from unittest.mock import patch
+        import diagram_gen
+
+        with tempfile.TemporaryDirectory() as td:
+            v_file = Path(td) / "big.v"
+            v_file.write_text("module big(input a, output y); assign y = a; endmodule\n", encoding="utf-8")
+            calls = []
+
+            def fake_run(cmd, **kw):
+                calls.append(list(cmd))
+                if cmd[0] == "yosys":
+                    script = cmd[3]
+                    out_path = script.split('write_json "')[-1].split('"')[0]
+                    if "gate.json" in out_path:
+                        Path(out_path).write_text(json.dumps({"modules": {"big": {"cells": {"c1": {}}}}}), encoding="utf-8")
+                    else:
+                        Path(out_path).write_text(json.dumps({"modules": {"big": {"cells": {}}}}), encoding="utf-8")
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                if cmd[0] == "netlistsvg":
+                    if "gate.json" in cmd[1]:
+                        raise subprocess.TimeoutExpired(cmd, timeout=25)
+                    Path(cmd[3]).write_text("<svg>rtl-fallback</svg>", encoding="utf-8")
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                raise AssertionError(cmd)
+
+            with patch.object(diagram_gen, "setup_eda_path", return_value={"yosys": "yosys", "netlistsvg": "netlistsvg"}):
+                with patch.object(diagram_gen.subprocess, "run", side_effect=fake_run):
+                    svg, err = diagram_gen.generate_logic_svg(str(v_file), top_module="big")
+            self.assertEqual(err, "")
+            self.assertEqual(svg, "<svg>rtl-fallback</svg>")
+            self.assertTrue(any("rtl.json" in c[1] for c in calls if c[0] == "netlistsvg"))
+
+    def test_diagram_gen_rtl_timeout_returns_graceful_error(self):
+        import json
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        from unittest.mock import patch
+        import diagram_gen
+
+        with tempfile.TemporaryDirectory() as td:
+            v_file = Path(td) / "huge.v"
+            v_file.write_text("module huge(input a, output y); assign y = a; endmodule\n", encoding="utf-8")
+
+            def fake_run(cmd, **kw):
+                if cmd[0] == "yosys":
+                    script = cmd[3]
+                    out_path = script.split('write_json "')[-1].split('"')[0]
+                    Path(out_path).write_text(json.dumps({"modules": {"huge": {"cells": {}}}}), encoding="utf-8")
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                raise subprocess.TimeoutExpired(cmd, timeout=25)
+
+            with patch.object(diagram_gen, "setup_eda_path", return_value={"yosys": "yosys", "netlistsvg": "netlistsvg"}):
+                with patch.object(diagram_gen.subprocess, "run", side_effect=fake_run):
+                    svg, err = diagram_gen.generate_logic_svg(str(v_file), top_module="huge")
+            self.assertEqual(svg, "")
+            self.assertIn("timed out", err.lower())
+
+    def test_cloud_api_retries_transient_503_and_succeeds(self):
+        import io
+        import json
+        import os
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        import worker
+
+        class FakeResp:
+            def __init__(self, body):
+                self._b = body
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def read(self):
+                return self._b
+
+        attempts = {"n": 0}
+
+        class FakeOpener:
+            def open(self, req, timeout=180):
+                attempts["n"] += 1
+                if attempts["n"] == 1:
+                    raise HTTPError(req.full_url, 503, "UNAVAILABLE", None, io.BytesIO(b"busy"))
+                payload = {"choices": [{"message": {"content": "module ok; endmodule"}, "finish_reason": "stop"}], "usage": {}}
+                return FakeResp(json.dumps(payload).encode("utf-8"))
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "GROQ_API_KEY": ""}, clear=False):
+            with patch.object(worker, "_CLOUD_RETRY_DELAYS", (0.0,)):
+                with patch.object(worker, "build_opener", return_value=FakeOpener()):
+                    gen = worker._make_openai_generator(api_provider="gemini")
+                    txt, _ = gen("hello")
+        self.assertEqual(txt, "module ok; endmodule")
+        self.assertEqual(attempts["n"], 2)
+
+    def test_cloud_api_failover_from_gemini_to_groq_on_503(self):
+        import io
+        import json
+        import os
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        import worker
+
+        class FakeResp:
+            def __init__(self, body):
+                self._b = body
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def read(self):
+                return self._b
+
+        seen_hosts = []
+
+        class FakeOpener:
+            def open(self, req, timeout=180):
+                seen_hosts.append(req.full_url)
+                if "googleapis" in req.full_url:
+                    raise HTTPError(req.full_url, 503, "UNAVAILABLE", None, io.BytesIO(b"overloaded"))
+                payload = {"choices": [{"message": {"content": "from groq"}, "finish_reason": "stop"}], "usage": {}}
+                return FakeResp(json.dumps(payload).encode("utf-8"))
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "g-key", "GROQ_API_KEY": "q-key"}, clear=False):
+            with patch.object(worker, "_CLOUD_RETRY_DELAYS", (0.0,)):
+                with patch.object(worker, "build_opener", return_value=FakeOpener()):
+                    gen = worker._make_openai_generator(api_provider="gemini")
+                    txt, _ = gen("hello")
+        self.assertEqual(txt, "from groq")
+        self.assertTrue(any("api.groq.com" in u for u in seen_hosts))
+
+    def test_index_html_has_12_matching_presets(self):
+        from pathlib import Path
+        import re
+
+        html = (Path(__file__).resolve().parent.parent / "camunda_web" / "static" / "index.html").read_text(encoding="utf-8")
+        btn_keys = re.findall(r"onclick=\"setPreset\('([a-z0-9_]+)',\s*this\)\"", html)
+        self.assertEqual(len(btn_keys), 12, btn_keys)
+        m_obj = re.search(r"const PRESETS = \{(.*?)\};", html, re.S)
+        self.assertIsNotNone(m_obj)
+        obj_keys = re.findall(r"^\s*([a-z0-9_]+)\s*:", m_obj.group(1), re.M)
+        self.assertEqual(set(btn_keys), set(obj_keys))
+
+    def test_rag_kb_new_golden_modules_present_and_verified(self):
+        import json
+        from pathlib import Path
+
+        hdb = json.loads(
+            (Path(__file__).resolve().parent.parent / "knowledge_base" / "hardware_db.json").read_text(encoding="utf-8")
+        )
+        ids = {x.get("id") for x in hdb}
+        for req_id in (
+            "vdb_core_pulse_detector",
+            "vdb_core_sipo_4bit",
+            "vdb_core_universal_shift_reg4",
+            "vdb_core_shift_add_mul4",
+            "vdb_core_uart_rx_8n1",
+            "vdb_core_single_port_ram_16x8",
+        ):
+            self.assertIn(req_id, ids)
+
 
 if __name__ == "__main__":
     unittest.main()

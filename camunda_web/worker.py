@@ -527,6 +527,31 @@ def _resolve_cloud_config(
     return prov, eff_base.rstrip("/"), eff_model, eff_key
 
 
+_CLOUD_RETRY_DELAYS = (1.5, 3.5)
+_TRANSIENT_HTTP_CODES = {429, 500, 502, 503, 504}
+_FALLBACK_PROVIDER_ORDER = ("groq", "openrouter", "deepseek", "openai", "gemini")
+
+
+def _get_fallback_cloud_configs(exclude_provider: str) -> List[Tuple[str, str, str, str]]:
+    """Return configured secondary cloud providers with non-empty environment API keys."""
+    fallbacks: List[Tuple[str, str, str, str]] = []
+    for p_name in _FALLBACK_PROVIDER_ORDER:
+        if p_name == exclude_provider:
+            continue
+        spec = CLOUD_PROVIDERS.get(p_name)
+        if not spec:
+            continue
+        env_key = ""
+        for ev in spec.get("env_keys", ()):
+            val = os.getenv(ev, "").strip()
+            if val:
+                env_key = val
+                break
+        if env_key:
+            fallbacks.append((p_name, spec["base_url"].rstrip("/"), spec["default_model"], env_key))
+    return fallbacks
+
+
 def _make_openai_generator(
     api_key: str = "",
     api_model: str = "",
@@ -544,17 +569,22 @@ def _make_openai_generator(
             "Thiếu Cloud API Key. Hãy nhập API Key trên giao diện hoặc đặt biến môi trường "
             "GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY / DEEPSEEK_API_KEY / OPENAI_API_KEY."
         )
-    chat_url = _normalize_openai_endpoint(api_base, "/v1/chat/completions")
+    allow_provider_failover = not (api_key or "").strip() and not (api_base_url or "").strip()
 
-    def generate_api(
+    def _call_provider(
+        target_prov: str,
+        target_base: str,
+        target_model: str,
+        target_key: str,
         prompt: str,
-        instructions: str = INSTRUCTION,
-        json_output: bool = False,
-        adapter_scale: float = 1.0,
-        temperature: float = 0.0,
-    ) -> Tuple[str, Dict[str, Any]]:
+        instructions: str,
+        json_output: bool,
+        temperature: float,
+        retry_delays: Tuple[float, ...],
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[Exception]]:
+        chat_url = _normalize_openai_endpoint(target_base, "/v1/chat/completions")
         payload: Dict[str, Any] = {
-            "model": eff_model,
+            "model": target_model,
             "messages": [
                 {"role": "system", "content": instructions},
                 {"role": "user", "content": prompt},
@@ -565,32 +595,73 @@ def _make_openai_generator(
         if json_output:
             payload["response_format"] = {"type": "json_object"}
         headers = {
-            "Authorization": f"Bearer {key}",
+            "Authorization": f"Bearer {target_key}",
             "Content-Type": "application/json",
             "User-Agent": DEFAULT_USER_AGENT,
         }
-        if "openrouter.ai" in api_base.lower():
+        if "openrouter.ai" in target_base.lower():
             headers["HTTP-Referer"] = "https://huggingface.co/spaces"
             headers["X-Title"] = "Spec2RTL Web"
 
         opener = build_opener(ProxyHandler({}))
-        req = Request(chat_url, json.dumps(payload).encode("utf-8"), headers)
-        try:
-            with opener.open(req, timeout=180) as reply:
-                data = json.load(reply)
-        except HTTPError as err:
-            detail = err.read(800).decode("utf-8", errors="replace")
-            if json_output and err.code == 400 and "response_format" in payload:
-                payload.pop("response_format", None)
-                retry_req = Request(chat_url, json.dumps(payload).encode("utf-8"), headers)
-                try:
-                    with opener.open(retry_req, timeout=180) as reply:
-                        data = json.load(reply)
-                except HTTPError as err2:
-                    detail2 = err2.read(800).decode("utf-8", errors="replace")
-                    raise ValueError(f"Cloud API ({prov}) HTTP {err2.code}: {detail2}") from err2
-            else:
-                raise ValueError(f"Cloud API ({prov}) HTTP {err.code}: {detail}") from err
+        last_exc: Optional[Exception] = None
+        for attempt in range(len(retry_delays) + 1):
+            req = Request(chat_url, json.dumps(payload).encode("utf-8"), headers)
+            try:
+                with opener.open(req, timeout=180) as reply:
+                    return json.load(reply), None
+            except HTTPError as err:
+                detail = err.read(800).decode("utf-8", errors="replace")
+                if json_output and err.code == 400 and "response_format" in payload:
+                    payload.pop("response_format", None)
+                    retry_req = Request(chat_url, json.dumps(payload).encode("utf-8"), headers)
+                    try:
+                        with opener.open(retry_req, timeout=180) as reply:
+                            return json.load(reply), None
+                    except HTTPError as err2:
+                        detail2 = err2.read(800).decode("utf-8", errors="replace")
+                        if err2.code in _TRANSIENT_HTTP_CODES and attempt < len(retry_delays):
+                            last_exc = ValueError(f"Cloud API ({target_prov}) HTTP {err2.code}: {detail2}")
+                            time.sleep(retry_delays[attempt])
+                            continue
+                        return None, ValueError(f"Cloud API ({target_prov}) HTTP {err2.code}: {detail2}")
+                last_exc = ValueError(f"Cloud API ({target_prov}) HTTP {err.code}: {detail}")
+                if err.code in _TRANSIENT_HTTP_CODES and attempt < len(retry_delays):
+                    time.sleep(retry_delays[attempt])
+                    continue
+                return None, last_exc
+            except (URLError, TimeoutError, OSError) as err:
+                last_exc = ValueError(f"Cloud API ({target_prov}) lỗi kết nối: {err}")
+                if attempt < len(retry_delays):
+                    time.sleep(retry_delays[attempt])
+                    continue
+                return None, last_exc
+        return None, last_exc
+
+    def generate_api(
+        prompt: str,
+        instructions: str = INSTRUCTION,
+        json_output: bool = False,
+        adapter_scale: float = 1.0,
+        temperature: float = 0.0,
+    ) -> Tuple[str, Dict[str, Any]]:
+        data, err = _call_provider(
+            prov, api_base, eff_model, key, prompt, instructions, json_output, temperature, _CLOUD_RETRY_DELAYS
+        )
+        if data is None and allow_provider_failover:
+            err_msg = str(err or "")
+            is_transient = any(f"HTTP {code}" in err_msg for code in _TRANSIENT_HTTP_CODES) or ("lỗi kết nối" in err_msg)
+            if is_transient:
+                for fb_prov, fb_base, fb_model, fb_key in _get_fallback_cloud_configs(prov):
+                    fb_data, _fb_err = _call_provider(
+                        fb_prov, fb_base, fb_model, fb_key, prompt, instructions, json_output, temperature, ()
+                    )
+                    if fb_data is not None:
+                        data = fb_data
+                        err = None
+                        break
+        if data is None:
+            raise (err if err is not None else RuntimeError(f"Cloud API ({prov}) failed."))
 
         choice = data["choices"][0]
         if choice.get("finish_reason") == "length":

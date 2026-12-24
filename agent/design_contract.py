@@ -285,7 +285,7 @@ def safe_eval_expr(expr: str, env: dict[str, int], port_widths: dict[str, int] |
                 return int(not v)
         if isinstance(n, ast.BinOp):
             l, r = _eval(n.left), _eval(n.right)
-            if isinstance(n.op, (ast.LShift, ast.RShift)) and not (0 <= r <= 256):
+            if isinstance(n.op, (ast.LShift, ast.RShift)) and not (0 <= r <= 512):
                 raise ValueError("Độ dịch bit vượt giới hạn.")
             if isinstance(n.op, ast.Add):
                 return l + r
@@ -740,6 +740,13 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
                     cnt_v = (cnt_v + 1) & mask
                 rebuilt.append({"in": in_d, "out": {out_p: cnt_v}})
             c["cases"] = rebuilt
+            cond_expr = f"!{ar_name}" if ar_active == 0 else ar_name
+            c["behavior"] = (
+                f"Bộ đếm nhị phân {out_w}-bit reset bất đồng bộ tích cực {'thấp' if ar_active == 0 else 'cao'} "
+                f"tại cạnh {c['clock']['edge']} {clk_name}: BẮT BUỘC viết "
+                f"'always @({c['clock']['edge']} {clk_name} or {async_rst['edge']} {ar_name}) begin if ({cond_expr}) {out_p} <= {out_w}'d0; "
+                + (f"else if ({en_p}) {out_p} <= {out_p} + {out_w}'d1; end'." if en_p else f"else {out_p} <= {out_p} + {out_w}'d1; end'.")
+            )
             return True
 
     # 4. Standard UART TX 8-N-1 (1 bit per clock cycle / bit-clock mode when no multi-cycle baud divider is requested)
@@ -835,26 +842,45 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             c["cases"] = rebuilt
             return True
 
-    # 6. Rising-Edge Detector when planner cases are empty or degenerate
+    # 6. Edge / Pulse Detector (rising, falling, or both edges; 1-cycle registered pulse)
     if (
-        needs_cases
-        and any_rst in drives
+        any_rst in drives
         and len(outputs) == 1
-        and re.search(r"phat hien canh len|tach canh len|rising edge detect", norm_text)
+        and re.search(
+            r"phat hien canh|tach canh|rising[_ ]?edge|falling[_ ]?edge|both[_ ]?edge|hai canh|pulse[_ ]?detect|phat hien xung",
+            norm_text,
+        )
+        and not re.search(r"chuoi(?:\s+bit)?\s+[01]{3,8}|sequence\s+[01]{3,8}|debounce|chong doi", norm_text)
     ):
         other_in = [p for p in drives if p != any_rst]
-        if len(other_in) == 1 and inputs.get(other_in[0]) == 1:
+        if len(other_in) == 1 and inputs.get(other_in[0]) == 1 and next(iter(outputs.values())) == 1:
             d_p = other_in[0]
             out_p = next(iter(outputs))
-            rebuilt = [
-                {"in": {any_rst: rst_active, d_p: 0}, "out": {out_p: 0}},
-                {"in": {any_rst: rst_idle, d_p: 0}, "out": {out_p: 0}},
-                {"in": {any_rst: rst_idle, d_p: 1}, "out": {out_p: 1}},
-                {"in": {any_rst: rst_idle, d_p: 1}, "out": {out_p: 0}},
-                {"in": {any_rst: rst_idle, d_p: 0}, "out": {out_p: 0}},
-                {"in": {any_rst: rst_idle, d_p: 1}, "out": {out_p: 1}},
-            ]
+            is_both = bool(re.search(r"both[_ ]?edge|hai canh|ca hai canh|moi canh", norm_text))
+            is_fall = (not is_both) and bool(re.search(r"falling[_ ]?edge|canh xuong", norm_text))
+            din_seq = [0, 0, 1, 1, 0, 0, 1, 0, 1]
+            rebuilt = [{"in": {any_rst: rst_active, d_p: 0}, "out": {out_p: 0}}]
+            prev_d = 0
+            for dv in din_seq:
+                if is_both:
+                    exp_p = int(dv != prev_d)
+                elif is_fall:
+                    exp_p = int((prev_d == 1) and (dv == 0))
+                else:
+                    exp_p = int((prev_d == 0) and (dv == 1))
+                rebuilt.append({"in": {any_rst: rst_idle, d_p: dv}, "out": {out_p: exp_p}})
+                prev_d = dv
+            rebuilt.append({"in": {any_rst: rst_active, d_p: 1}, "out": {out_p: 0}})
             c["cases"] = rebuilt
+            edge_expr = f"{d_p} ^ prev_d" if is_both else (f"(~{d_p}) & prev_d" if is_fall else f"{d_p} & (~prev_d)")
+            mode_vi = "cả hai cạnh" if is_both else ("cạnh xuống" if is_fall else "cạnh lên")
+            c["behavior"] = (
+                f"Mạch phát hiện {mode_vi} (pulse detector) đồng bộ tại cạnh {c['clock']['edge']} {clk_name}: "
+                f"dùng thanh ghi trễ prev_d (1-bit) và ngõ ra {out_p} (1-bit, reg). "
+                f"Khi {any_rst}={rst_active} thì prev_d<=1'b0, {out_p}<=1'b0. "
+                f"Khi {any_rst}={rst_idle} thì tại mỗi cạnh xung nhịp: prev_d<={d_p}; {out_p}<={edge_expr}; "
+                f"(xuất xung 1 chu kỳ ngay tại cạnh xung nhịp đầu tiên phát hiện sự thay đổi của {d_p})."
+            )
             return True
 
     # 7. Synchronous FIFO (wr_en, rd_en, din -> dout, full, empty)
@@ -886,7 +912,7 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             dw = inputs[di_p]
             m_dep = re.search(r"(?:sau|depth|kich thuoc)\s*(\d+)|\b(\d+)\s*x\s*\d+\b", norm_text)
             depth = int(m_dep.group(1) or m_dep.group(2)) if m_dep else 8
-            depth = max(2, min(depth, 64))
+            depth = max(2, min(depth, 256))
             v1 = 0xA5 & ((1 << dw) - 1) or 1
             v2 = 0x3C & ((1 << dw) - 1) or min(2, (1 << dw) - 1)
 
@@ -1463,6 +1489,373 @@ def reconcile_sequential_oracle(c: dict, request_text: str = "") -> bool:
             )
             return True
 
+    # 17. Universal Shift Register (4-mode) or SIPO Shift Register
+    if (
+        any_rst in drives
+        and len(outputs) == 1
+        and re.search(
+            r"shift[_ ]?reg|thanh ghi dich|universal shift|sipo|dich noi tiep sang song song|serial[- ]to[- ]parallel",
+            norm_text,
+        )
+        and not re.search(r"nhan.*dich|shift[- ]and[- ]add|barrel|lfsr", norm_text)
+    ):
+        non_rst_in = [p for p in drives if p != any_rst]
+        out_p, out_w = next(iter(outputs.items()))
+        if 2 <= out_w <= 64:
+            mask = (1 << out_w) - 1
+            mode_cands = [p for p in non_rst_in if inputs.get(p) == 2 and re.search(r"mode|sel|ctrl|op", p, re.I)]
+            load_cands = [p for p in non_rst_in if inputs.get(p) == out_w and p not in mode_cands]
+            if len(mode_cands) == 1 and len(load_cands) == 1:
+                mp, dp = mode_cands[0], load_cands[0]
+                sin_r_cands = [p for p in non_rst_in if inputs.get(p) == 1 and re.search(r"sin_?r|s_?in_?r|right|sr", p, re.I)]
+                sin_l_cands = [p for p in non_rst_in if inputs.get(p) == 1 and re.search(r"sin_?l|s_?in_?l|left|sl", p, re.I)]
+                single_sin = [p for p in non_rst_in if inputs.get(p) == 1 and re.search(r"sin|ser|s_in", p, re.I)]
+                sr_p = sin_r_cands[0] if sin_r_cands else (single_sin[0] if len(single_sin) == 1 else None)
+                sl_p = sin_l_cands[0] if sin_l_cands else (single_sin[0] if len(single_sin) == 1 else None)
+                allowed = {mp, dp} | ({sr_p} if sr_p else set()) | ({sl_p} if sl_p else set())
+                if set(non_rst_in) == allowed:
+                    seed = 0b1010 if out_w == 4 else (0xA5 & mask)
+                    stim = [
+                        (rst_active, 0, 0, 0, 0),
+                        (rst_idle, 3, seed, 0, 0),
+                        (rst_idle, 0, 0xFF & mask, 1, 1),
+                        (rst_idle, 1, 0, 1, 0),
+                        (rst_idle, 1, 0, 0, 0),
+                        (rst_idle, 2, 0, 0, 1),
+                        (rst_idle, 2, 0, 0, 0),
+                        (rst_idle, 0, 0, 0, 0),
+                        (rst_active, 3, mask, 1, 1),
+                    ]
+                    q_v = 0
+                    rebuilt = []
+                    for rv, mv, dv, srv, slv in stim:
+                        in_d = {any_rst: rv, mp: mv, dp: dv}
+                        if sr_p:
+                            in_d[sr_p] = srv
+                        if sl_p:
+                            in_d[sl_p] = slv
+                        if rv == rst_active:
+                            q_v = 0
+                        elif mv == 1:
+                            in_bit = srv if sr_p else 0
+                            q_v = ((in_bit << (out_w - 1)) | (q_v >> 1)) & mask
+                        elif mv == 2:
+                            in_bit = slv if sl_p else 0
+                            q_v = ((q_v << 1) | in_bit) & mask
+                        elif mv == 3:
+                            q_v = dv & mask
+                        rebuilt.append({"in": in_d, "out": {out_p: q_v}})
+                    c["cases"] = rebuilt
+                    sr_expr = sr_p if sr_p else "1'b0"
+                    sl_expr = sl_p if sl_p else "1'b0"
+                    c["behavior"] = (
+                        f"Thanh ghi dịch đa năng {out_w}-bit đồng bộ tại cạnh {c['clock']['edge']} {clk_name}: "
+                        f"khi {any_rst}={rst_active} thì {out_p}<={out_w}'d0. Khi {any_rst}={rst_idle}, case ({mp}): "
+                        f"2'b00 giữ nguyên {out_p}; "
+                        f"2'b01 dịch phải {out_p}<={{{sr_expr},{out_p}[{out_w - 1}:1]}}; "
+                        f"2'b10 dịch trái {out_p}<={{{out_p}[{out_w - 2}:0],{sl_expr}}}; "
+                        f"2'b11 nạp song song {out_p}<={dp}."
+                    )
+                    return True
+            else:
+                sin_cands = [p for p in non_rst_in if inputs.get(p) == 1 and re.search(r"sin|din|d_in|ser|data", p, re.I)]
+                en_cands = [p for p in non_rst_in if inputs.get(p) == 1 and p not in sin_cands and re.search(r"en|ce|shift", p, re.I)]
+                if len(sin_cands) == 1 and len(non_rst_in) == (1 + len(en_cands)) and len(en_cands) <= 1:
+                    sp = sin_cands[0]
+                    ep = en_cands[0] if en_cands else None
+                    shift_right = bool(re.search(r"dich phai|shift right", norm_text))
+                    stim_sipo = [
+                        (rst_active, 1, 0),
+                        (rst_idle, 1, 1),
+                        (rst_idle, 0, 1),
+                        (rst_idle, 1, 1),
+                        (rst_idle, 1, 0),
+                        (rst_idle, 0, 1),
+                        (rst_idle, 1, 1),
+                        (rst_active, 1, 1),
+                    ]
+                    q_v = 0
+                    rebuilt = []
+                    for rv, sv, ev in stim_sipo:
+                        in_d = {any_rst: rv, sp: sv}
+                        if ep:
+                            in_d[ep] = ev
+                        if rv == rst_active:
+                            q_v = 0
+                        elif (ep is None) or ev == 1:
+                            if shift_right:
+                                q_v = ((sv << (out_w - 1)) | (q_v >> 1)) & mask
+                            else:
+                                q_v = ((q_v << 1) | sv) & mask
+                        rebuilt.append({"in": in_d, "out": {out_p: q_v}})
+                    c["cases"] = rebuilt
+                    sh_expr = (
+                        f"{{{sp},{out_p}[{out_w - 1}:1]}}"
+                        if shift_right
+                        else f"{{{out_p}[{out_w - 2}:0],{sp}}}"
+                    )
+                    c["behavior"] = (
+                        f"Thanh ghi dịch SIPO {out_w}-bit đồng bộ tại cạnh {c['clock']['edge']} {clk_name}: "
+                        f"khi {any_rst}={rst_active} thì {out_p}<={out_w}'d0; "
+                        + (f"khi {ep}=1 thì {out_p}<={sh_expr}, khi {ep}=0 giữ nguyên {out_p}." if ep else f"mỗi chu kỳ {out_p}<={sh_expr}.")
+                    )
+                    return True
+
+    # 18. Gray / Ring / Johnson Counter
+    if (
+        any_rst in drives
+        and len(outputs) == 1
+        and re.search(r"\bgray\b|ring[_ ]?counter|bo dem vong|johnson", norm_text)
+    ):
+        non_rst_in = [p for p in drives if p != any_rst]
+        out_p, out_w = next(iter(outputs.items()))
+        if len(non_rst_in) <= 1 and 2 <= out_w <= 16:
+            en_p = non_rst_in[0] if (non_rst_in and inputs.get(non_rst_in[0]) == 1) else None
+            if len(non_rst_in) == (1 if en_p else 0):
+                mask = (1 << out_w) - 1
+                is_johnson = bool(re.search(r"johnson", norm_text))
+                is_ring = (not is_johnson) and bool(re.search(r"ring[_ ]?counter|bo dem vong", norm_text))
+                steps = [rst_active] + [rst_idle] * min(12, max(6, out_w * 2 + 2)) + [rst_active]
+                rebuilt = []
+                cnt_b = 0
+                q_v = 1 if is_ring else 0
+                for idx_s, rv in enumerate(steps):
+                    ev = 0 if (en_p and idx_s == 3) else 1
+                    in_d = {any_rst: rv}
+                    if en_p:
+                        in_d[en_p] = ev
+                    if rv == rst_active:
+                        cnt_b = 0
+                        q_v = 1 if is_ring else 0
+                    elif (en_p is None) or ev == 1:
+                        if is_johnson:
+                            fb = (~((q_v >> (out_w - 1)) & 1)) & 1
+                            q_v = ((q_v << 1) | fb) & mask
+                        elif is_ring:
+                            msb = (q_v >> (out_w - 1)) & 1
+                            q_v = ((q_v << 1) | msb) & mask
+                        else:
+                            cnt_b = (cnt_b + 1) & mask
+                            q_v = cnt_b ^ (cnt_b >> 1)
+                    rebuilt.append({"in": in_d, "out": {out_p: q_v}})
+                c["cases"] = rebuilt
+                if is_johnson:
+                    c["behavior"] = (
+                        f"Bộ đếm Johnson {out_w}-bit tại cạnh {c['clock']['edge']} {clk_name}: "
+                        f"khi {any_rst}={rst_active} thì {out_p}<={out_w}'d0; "
+                        f"mỗi chu kỳ bật {out_p}<={{{out_p}[{out_w - 2}:0],~{out_p}[{out_w - 1}]}}"
+                        + (f" khi {en_p}=1." if en_p else ".")
+                    )
+                elif is_ring:
+                    c["behavior"] = (
+                        f"Bộ đếm vòng (Ring Counter) {out_w}-bit tại cạnh {c['clock']['edge']} {clk_name}: "
+                        f"khi {any_rst}={rst_active} thì {out_p}<={out_w}'d1; "
+                        f"mỗi chu kỳ bật {out_p}<={{{out_p}[{out_w - 2}:0],{out_p}[{out_w - 1}]}}"
+                        + (f" khi {en_p}=1." if en_p else ".")
+                    )
+                else:
+                    c["behavior"] = (
+                        f"Bộ đếm Gray {out_w}-bit tại cạnh {c['clock']['edge']} {clk_name}: "
+                        f"dùng bộ đếm nhị phân nội bộ cnt ({out_w}-bit), "
+                        f"khi {any_rst}={rst_active} thì cnt<={out_w}'d0, {out_p}<={out_w}'d0; "
+                        f"khi đếm thì next_cnt = cnt + {out_w}'d1; cnt <= next_cnt; {out_p} <= next_cnt ^ (next_cnt >> 1)"
+                        + (f" (chỉ khi {en_p}=1)." if en_p else ".")
+                    )
+                return True
+
+    # 19. Shift-and-Add Multi-Cycle Unsigned Multiplier (start / done handshake)
+    if (
+        any_rst in drives
+        and re.search(r"nhan.*dich|shift[- ]and[- ]add|bo nhan tuan tu|multiplier", norm_text)
+    ):
+        non_rst_in = [p for p in drives if p != any_rst]
+        start_cands = [p for p in non_rst_in if inputs.get(p) == 1 and re.search(r"start|go|en", p, re.I)]
+        op_cands = [p for p in non_rst_in if p not in start_cands and inputs.get(p, 0) >= 2]
+        prod_cands = [p for p in outputs if outputs.get(p, 0) >= 4 and re.search(r"prod|mul|res|p\b|out", p, re.I)]
+        done_cands = [p for p in outputs if outputs.get(p) == 1 and re.search(r"done|valid|ready", p, re.I)]
+        if (
+            len(start_cands) == 1
+            and len(op_cands) == 2
+            and len(non_rst_in) == 3
+            and len(prod_cands) == 1
+            and len(done_cands) == 1
+            and inputs[op_cands[0]] == inputs[op_cands[1]]
+            and 2 <= inputs[op_cands[0]] <= 8
+            and outputs[prod_cands[0]] == 2 * inputs[op_cands[0]]
+        ):
+            w = inputs[op_cands[0]]
+            max_op = (1 << w) - 1
+            st_p, a_p, b_p = start_cands[0], op_cands[0], op_cands[1]
+            pr_p, dn_p = prod_cands[0], done_cands[0]
+            tests_mul = [
+                (min(3, max_op), min(5, max_op)),
+                (0, min(9, max_op)),
+                (max_op, max_op),
+            ]
+            rebuilt = [{
+                "in": {any_rst: rst_active, st_p: 0, a_p: 0, b_p: 0},
+                "out": {pr_p: 0, dn_p: 0},
+            }]
+            last_prod = 0
+            for av, bv in tests_mul:
+                rebuilt.append({
+                    "in": {any_rst: rst_idle, st_p: 1, a_p: av, b_p: bv},
+                    "out": {pr_p: last_prod, dn_p: 0},
+                })
+                for _cyc in range(w - 1):
+                    rebuilt.append({
+                        "in": {any_rst: rst_idle, st_p: 0, a_p: 0, b_p: 0},
+                        "out": {pr_p: last_prod, dn_p: 0},
+                    })
+                last_prod = av * bv
+                rebuilt.append({
+                    "in": {any_rst: rst_idle, st_p: 0, a_p: 0, b_p: 0},
+                    "out": {pr_p: last_prod, dn_p: 1},
+                })
+                rebuilt.append({
+                    "in": {any_rst: rst_idle, st_p: 0, a_p: 0, b_p: 0},
+                    "out": {pr_p: last_prod, dn_p: 0},
+                })
+            c["cases"] = rebuilt
+            c["behavior"] = (
+                f"Mạch nhân cộng dịch phải không dấu {w}-bit x {w}-bit ({pr_p} {2 * w}-bit) theo giao thức {st_p}/{dn_p} "
+                f"(Verilog-2001, TUYỆT ĐỐI KHÔNG khai báo reg bên trong khối begin...end không tên). "
+                f"Khi {any_rst}={rst_active}: busy<=0, cnt<=0, acc<=0, m_reg<=0, {pr_p}<=0, {dn_p}<=0. "
+                f"Khi !busy: mặc định {dn_p}<=0; nếu {st_p}=1 thì m_reg<={a_p}, acc<={{{w}'d0,{b_p}}}, cnt<=0, busy<=1, {dn_p}<=0. "
+                f"Khi busy (đúng {w} chu kỳ): tính sum = acc[0] ? ({{1'b0,acc[{2 * w - 1}:{w}]}} + {{1'b0,m_reg}}) : {{1'b0,acc[{2 * w - 1}:{w}]}}; "
+                f"next_acc = {{sum,acc[{w - 1}:1]}}; acc <= next_acc; "
+                f"nếu cnt=={w - 1} thì busy<=0, {pr_p}<=next_acc, {dn_p}<=1; ngược lại cnt<=cnt+1."
+            )
+            return True
+
+    # 20. Standard UART RX 8-N-1 (1 bit per clock cycle mode)
+    if (
+        any_rst in drives
+        and re.search(r"uart.*rx|bo thu uart|uart_rx", norm_text)
+        and not re.search(r"baud|clks_per_bit|oversampl|tick", norm_text)
+    ):
+        non_rst_in = [p for p in drives if p != any_rst]
+        rx_cands = [p for p in non_rst_in if inputs.get(p) == 1 and re.search(r"rx|din|ser", p, re.I)]
+        dout_cands = [p for p in outputs if outputs.get(p) == 8]
+        val_cands = [p for p in outputs if outputs.get(p) == 1 and re.search(r"valid|done|ready|rx_done", p, re.I)]
+        if len(rx_cands) == 1 and len(non_rst_in) == 1 and len(dout_cands) == 1 and len(val_cands) == 1:
+            rx_p, do_p, vl_p = rx_cands[0], dout_cands[0], val_cands[0]
+            test_byte = 0xA5
+            rebuilt = [
+                {"in": {any_rst: rst_active, rx_p: 1}, "out": {do_p: 0, vl_p: 0}},
+                {"in": {any_rst: rst_idle, rx_p: 1}, "out": {do_p: 0, vl_p: 0}},
+                {"in": {any_rst: rst_idle, rx_p: 0}, "out": {do_p: 0, vl_p: 0}},
+            ]
+            for bi in range(8):
+                rebuilt.append({
+                    "in": {any_rst: rst_idle, rx_p: (test_byte >> bi) & 1},
+                    "out": {do_p: 0, vl_p: 0},
+                })
+            rebuilt.append({"in": {any_rst: rst_idle, rx_p: 1}, "out": {do_p: test_byte, vl_p: 1}})
+            rebuilt.append({"in": {any_rst: rst_idle, rx_p: 1}, "out": {do_p: test_byte, vl_p: 0}})
+            c["cases"] = rebuilt
+            c["behavior"] = (
+                f"Bộ thu UART RX 8N1 (1 bit/chu kỳ {clk_name}) dùng FSM case (state): IDLE, DATA, STOP. "
+                f"Khi {any_rst}={rst_active}: state<=IDLE, bit_idx<=0, shift_reg<=8'd0, {do_p}<=8'd0, {vl_p}<=1'b0. "
+                f"Khi {any_rst}={rst_idle}: mặc định {vl_p}<=1'b0; "
+                f"IDLE: nếu {rx_p}=0 (start bit) thì bit_idx<=0, state<=DATA; "
+                f"DATA: dịch bit LSB trước shift_reg[bit_idx]<={rx_p}, khi bit_idx==3'd7 chuyển sang STOP, ngược lại bit_idx<=bit_idx+3'd1; "
+                f"STOP: nếu {rx_p}=1 thì {do_p}<=shift_reg, {vl_p}<=1'b1; quay về IDLE."
+            )
+            return True
+
+    # 21. Synchronous Single-Port RAM
+    if (
+        re.search(r"\bram\b|single[- _]?port|bo nho ram", norm_text)
+        and not re.search(r"\bfifo\b|dual[- _]?port|2\s*port|rom\b", norm_text)
+    ):
+        non_rst_in = [p for p in drives if p != any_rst]
+        we_cands = [p for p in non_rst_in if inputs.get(p) == 1 and re.search(r"\bwe\b|wr_en|write", p, re.I)]
+        addr_cands = [p for p in non_rst_in if 2 <= inputs.get(p, 0) <= 8 and re.search(r"addr|adr|idx", p, re.I)]
+        din_cands = [p for p in non_rst_in if p not in we_cands and p not in addr_cands and inputs.get(p, 0) >= 2]
+        dout_cands = [p for p in outputs if outputs.get(p, 0) >= 2]
+        if (
+            len(we_cands) == 1
+            and len(addr_cands) == 1
+            and len(din_cands) == 1
+            and len(non_rst_in) == 3
+            and len(dout_cands) == 1
+            and inputs[din_cands[0]] == outputs[dout_cands[0]]
+        ):
+            we_p, ad_p, di_p, do_p = we_cands[0], addr_cands[0], din_cands[0], dout_cands[0]
+            aw, dw = inputs[ad_p], inputs[di_p]
+            dmask = (1 << dw) - 1
+            amask = (1 << aw) - 1
+            a1, a2, a3 = 1 & amask, 2 & amask, 3 & amask
+            v1_r, v2_r, v3_r = 0x5A & dmask, 0x3C & dmask, 0xF1 & dmask
+            rebuilt = []
+            if any_rst in drives:
+                rebuilt.append({
+                    "in": {any_rst: rst_active, we_p: 0, ad_p: 0, di_p: 0},
+                    "out": {do_p: 0},
+                })
+            for we_v, a_v, d_v, exp_v in [
+                (1, a1, v1_r, v1_r),
+                (1, a2, v2_r, v2_r),
+                (1, a3, v3_r, v3_r),
+                (0, a1, 0, v1_r),
+                (0, a2, 0, v2_r),
+                (0, a3, 0, v3_r),
+                (1, a2, (0x77 & dmask), (0x77 & dmask)),
+                (0, a2, 0, (0x77 & dmask)),
+            ]:
+                in_d = {we_p: we_v, ad_p: a_v, di_p: d_v}
+                if any_rst in drives:
+                    in_d[any_rst] = rst_idle
+                rebuilt.append({"in": in_d, "out": {do_p: exp_v}})
+            c["cases"] = rebuilt
+            c["behavior"] = (
+                f"RAM đơn cổng đồng bộ (write-first) dung lượng {1 << aw} x {dw}-bit tại cạnh {c['clock']['edge']} {clk_name}: "
+                f"khai báo 'reg [{dw - 1}:0] mem [0:{(1 << aw) - 1}];'. "
+                + (f"Khi {any_rst}={rst_active} thì {do_p}<={dw}'d0. " if any_rst in drives else "")
+                + f"Khi {we_p}=1 thì mem[{ad_p}]<={di_p} và {do_p}<={di_p}; khi {we_p}=0 thì {do_p}<=mem[{ad_p}]."
+            )
+            return True
+
+    # 22. Maximal-Length LFSR (4, 8, or 16 bit; non-zero seed = 1)
+    if (
+        any_rst in drives
+        and len(outputs) == 1
+        and re.search(r"\blfsr\b|linear feedback|phan hoi tuyen tinh", norm_text)
+    ):
+        non_rst_in = [p for p in drives if p != any_rst]
+        out_p, out_w = next(iter(outputs.items()))
+        taps_map = {4: (3, 2), 8: (7, 5, 4, 3), 16: (15, 13, 12, 10)}
+        if out_w in taps_map and len(non_rst_in) <= 1:
+            en_p = non_rst_in[0] if (non_rst_in and inputs.get(non_rst_in[0]) == 1) else None
+            if len(non_rst_in) == (1 if en_p else 0):
+                taps = taps_map[out_w]
+                mask = (1 << out_w) - 1
+                q_v = 1
+                rebuilt = []
+                for idx_l, rv in enumerate([rst_active] + [rst_idle] * 8 + [rst_active]):
+                    ev = 0 if (en_p and idx_l == 4) else 1
+                    in_d = {any_rst: rv}
+                    if en_p:
+                        in_d[en_p] = ev
+                    if rv == rst_active:
+                        q_v = 1
+                    elif (en_p is None) or ev == 1:
+                        fb = 0
+                        for tp in taps:
+                            fb ^= (q_v >> tp) & 1
+                        q_v = ((q_v << 1) | fb) & mask
+                    rebuilt.append({"in": in_d, "out": {out_p: q_v}})
+                c["cases"] = rebuilt
+                tap_expr = " ^ ".join(f"{out_p}[{tp}]" for tp in taps)
+                c["behavior"] = (
+                    f"Thanh ghi dịch phản hồi tuyến tính LFSR {out_w}-bit (Fibonacci) tại cạnh {c['clock']['edge']} {clk_name}: "
+                    f"khi {any_rst}={rst_active} thì {out_p}<={out_w}'d1 (seed khác 0); "
+                    f"khi dịch thì {out_p}<={{{out_p}[{out_w - 2}:0], {tap_expr}}}"
+                    + (f" khi {en_p}=1." if en_p else ".")
+                )
+                return True
+
     return False
 
 
@@ -1495,11 +1888,11 @@ def validate_contract(c, external_bench=False):
         raise ValueError("Thiếu mô tả hành vi.")
     for group in ("inputs", "outputs"):
         ports = c.get(group)
-        if not isinstance(ports, dict) or not 1 <= len(ports) <= 64:
+        if not isinstance(ports, dict) or not 1 <= len(ports) <= 128:
             raise ValueError("Cần khai báo cổng đầu vào và đầu ra.")
         for name, width in ports.items():
             identifier(name)
-            if type(width) is not int or not 1 <= width <= 256:
+            if type(width) is not int or not 1 <= width <= 512:
                 raise ValueError(f"Độ rộng không hợp lệ: {name}")
     if c["inputs"].keys() & c["outputs"].keys():
         raise ValueError("Tên cổng bị trùng.")
@@ -1674,7 +2067,7 @@ def render_smoke_testbench(c: dict, check_toggle: bool = False) -> str:
             for n in c["outputs"]:
                 lines.append(f"    if (sig_{n} !== init_out_{n}) any_toggled = 1'b1;")
 
-    n_steps = 160 if clk else 64
+    n_steps = 200 if clk else 64
     lines.append(f"    for (step_i = 0; step_i < {n_steps}; step_i = step_i + 1) begin")
     for idx_d, n in enumerate(drives):
         if n == rst_port:

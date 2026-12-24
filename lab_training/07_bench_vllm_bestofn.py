@@ -54,7 +54,7 @@ def post_chat(client, url: str, model: str, system: str, user: str, n: int, temp
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", type=str, default="http://127.0.0.1:8080")
+    ap.add_argument("--url", type=str, default="http://127.0.0.1:18080")
     ap.add_argument("--rtl-model", type=str, default="rtl")
     ap.add_argument("--repair-model", type=str, default="repair")
     ap.add_argument("--best-of-n", type=int, default=4, help="So ung vien sinh song song o luot 1 (1 greedy + N-1 sampled)")

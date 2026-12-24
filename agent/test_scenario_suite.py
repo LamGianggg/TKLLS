@@ -1343,6 +1343,333 @@ endmodule
         )
         self.assertIn("NBA 1-CYCLE LAG BUG", diag_lag)
 
+    def _sim_oracle(self, plan: dict, prompt: str, rtl: str) -> None:
+        self.assertTrue(reconcile_sequential_oracle(plan, prompt))
+        validate_contract(plan)
+        if find_iverilog() or find_modelsim():
+            with tempfile.TemporaryDirectory() as d:
+                wd = Path(d)
+                (wd / "tb.v").write_text(render_testbench(plan), encoding="ascii")
+                (wd / "dut.v").write_text(rtl, encoding="utf-8")
+                status, log = flow.simulate(wd, "dut.v", "tb.v", f"tb_{plan['top']}")
+                self.assertEqual(status, "passed", log)
+
+    def test_expanded_hardware_limits_128_ports_512_bit_and_256_fifo(self):
+        big_in = {f"x{i}": 1 for i in range(100)}
+        plan_ok = {
+            "top": "wide_ok",
+            "behavior": "100 cổng và bus 512-bit",
+            "inputs": big_in,
+            "outputs": {"y": 512},
+            "clock": None,
+            "cases": [
+                {"in": {f"x{i}": 0 for i in range(100)}, "out": {"y": 0}},
+                {"in": {f"x{i}": 1 for i in range(100)}, "out": {"y": 0}},
+            ],
+        }
+        validate_contract(plan_ok)
+        # 129 input ports must fail
+        plan_too_many = dict(plan_ok, inputs={f"x{i}": 1 for i in range(129)})
+        with self.assertRaises(ValueError):
+            validate_contract(plan_too_many)
+        # 513-bit bus must fail
+        plan_too_wide = dict(plan_ok, outputs={"y": 513})
+        with self.assertRaises(ValueError):
+            validate_contract(plan_too_wide)
+        # 128-deep FIFO accepted cleanly
+        fifo_128 = {
+            "top": "fifo128",
+            "behavior": "FIFO đồng bộ độ sâu 128 phần tử 8-bit",
+            "inputs": {"clk": 1, "rst": 1, "wr_en": 1, "rd_en": 1, "data_in": 8},
+            "outputs": {"data_out": 8, "full": 1, "empty": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst",
+            "cases": [],
+        }
+        self.assertTrue(reconcile_sequential_oracle(fifo_128, fifo_128["behavior"]))
+        validate_contract(fifo_128)
+
+    def test_linter_hoists_unnamed_block_reg_declarations_for_iverilog_v2001(self):
+        from verilog_linter import VerilogLinter
+
+        sv_mul = """module mul4_bad(
+    input wire clk, input wire rst, input wire start,
+    input wire [3:0] a, input wire [3:0] b,
+    output reg [7:0] product, output reg done
+);
+    reg busy;
+    reg [1:0] cnt;
+    reg [7:0] acc;
+    reg [3:0] m_reg;
+    always @(posedge clk) begin
+        if (rst) begin
+            busy <= 1'b0; cnt <= 2'd0; acc <= 8'd0; m_reg <= 4'd0; product <= 8'd0; done <= 1'b0;
+        end else if (!busy) begin
+            done <= 1'b0;
+            if (start) begin m_reg <= a; acc <= {4'd0, b}; cnt <= 2'd0; busy <= 1'b1; end
+        end else begin
+            reg [4:0] sum;
+            reg [7:0] next_acc;
+            sum = acc[0] ? ({1'b0, acc[7:4]} + {1'b0, m_reg}) : {1'b0, acc[7:4]};
+            next_acc = {sum, acc[3:1]};
+            acc <= next_acc;
+            if (cnt == 2'd3) begin busy <= 1'b0; product <= next_acc; done <= 1'b1; end
+            else cnt <= cnt + 2'd1;
+        end
+    end
+endmodule
+"""
+        fixed = VerilogLinter.sanitize_verilog_code(sv_mul, normalize_sv=True)
+        self.assertLess(fixed.index("reg [4:0] sum;"), fixed.index("always @(posedge clk)"))
+        self.assertLess(fixed.index("reg [7:0] next_acc;"), fixed.index("always @(posedge clk)"))
+        iv_info = find_iverilog()
+        iv_bin = iv_info["iverilog"] if isinstance(iv_info, dict) else iv_info
+        if iv_bin:
+            import subprocess
+            with tempfile.TemporaryDirectory() as d:
+                vp = Path(d) / "mul4_bad.v"
+                vp.write_text(fixed, encoding="utf-8")
+                res = subprocess.run([iv_bin, "-g2005", "-o", str(Path(d) / "a.vvp"), str(vp)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_oracle_pulse_detector_rising_falling_both_simulate(self):
+        configs = [
+            ("pulse_rise", "Mạch phát hiện cạnh lên (pulse_detector)", "din & (~prev_d)"),
+            ("pulse_fall", "Mạch phát hiện cạnh xuống (falling edge)", "(~din) & prev_d"),
+            ("pulse_both", "Mạch phát hiện cả hai cạnh (both edge)", "din ^ prev_d"),
+        ]
+        for top, prompt, expr in configs:
+            plan = {
+                "top": top, "behavior": prompt,
+                "inputs": {"clk": 1, "rst": 1, "din": 1},
+                "outputs": {"pulse_out": 1},
+                "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+                "synchronous_reset": "rst", "cases": [],
+            }
+            rtl = f"""module {top}(input wire clk, input wire rst, input wire din, output reg pulse_out);
+    reg prev_d;
+    always @(posedge clk) begin
+        if (rst) begin prev_d <= 1'b0; pulse_out <= 1'b0; end
+        else begin prev_d <= din; pulse_out <= {expr}; end
+    end
+endmodule
+"""
+            self._sim_oracle(plan, prompt, rtl)
+
+    def test_oracle_async_rstn_counter_behavior_and_simulate(self):
+        plan = {
+            "top": "dem_async_rstn",
+            "behavior": "Bộ đếm 4-bit reset bất đồng bộ tích cực mức thấp rst_n",
+            "inputs": {"clk": 1, "rst_n": 1, "en": 1},
+            "outputs": {"q": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": None,
+            "asynchronous_reset": {"name": "rst_n", "edge": "negedge"},
+            "cases": [],
+        }
+        rtl = """module dem_async_rstn(input wire clk, input wire rst_n, input wire en, output reg [3:0] q);
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) q <= 4'd0;
+        else if (en) q <= q + 4'd1;
+    end
+endmodule
+"""
+        self._sim_oracle(plan, plan["behavior"], rtl)
+        self.assertIn("negedge rst_n", plan["behavior"])
+
+    def test_oracle_universal_shift_reg_simulate(self):
+        plan = {
+            "top": "shift_reg_universal",
+            "behavior": "Thanh ghi dịch đa năng 4-bit",
+            "inputs": {"clk": 1, "rst": 1, "mode": 2, "sin_r": 1, "sin_l": 1, "data_in": 4},
+            "outputs": {"q": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst", "cases": [],
+        }
+        rtl = """module shift_reg_universal(input wire clk, input wire rst, input wire [1:0] mode,
+    input wire sin_r, input wire sin_l, input wire [3:0] data_in, output reg [3:0] q);
+    always @(posedge clk) begin
+        if (rst) q <= 4'd0;
+        else case (mode)
+            2'b00: q <= q;
+            2'b01: q <= {sin_r, q[3:1]};
+            2'b10: q <= {q[2:0], sin_l};
+            2'b11: q <= data_in;
+            default: q <= q;
+        endcase
+    end
+endmodule
+"""
+        self._sim_oracle(plan, plan["behavior"], rtl)
+
+    def test_oracle_sipo_shift_reg_simulate(self):
+        plan = {
+            "top": "sipo_4bit",
+            "behavior": "Thanh ghi dịch SIPO 4-bit nối tiếp sang song song",
+            "inputs": {"clk": 1, "rst": 1, "en": 1, "sin": 1},
+            "outputs": {"q": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst", "cases": [],
+        }
+        rtl = """module sipo_4bit(input wire clk, input wire rst, input wire en, input wire sin, output reg [3:0] q);
+    always @(posedge clk) begin
+        if (rst) q <= 4'd0;
+        else if (en) q <= {q[2:0], sin};
+    end
+endmodule
+"""
+        self._sim_oracle(plan, plan["behavior"], rtl)
+
+    def test_oracle_gray_counter_simulate(self):
+        plan = {
+            "top": "gray_counter_4bit",
+            "behavior": "Bộ đếm Gray 4-bit đồng bộ",
+            "inputs": {"clk": 1, "rst": 1, "en": 1},
+            "outputs": {"q": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst", "cases": [],
+        }
+        rtl = """module gray_counter_4bit(input wire clk, input wire rst, input wire en, output reg [3:0] q);
+    reg [3:0] cnt, next_cnt;
+    always @(posedge clk) begin
+        if (rst) begin cnt <= 4'd0; q <= 4'd0; end
+        else if (en) begin next_cnt = cnt + 4'd1; cnt <= next_cnt; q <= next_cnt ^ (next_cnt >> 1); end
+    end
+endmodule
+"""
+        self._sim_oracle(plan, plan["behavior"], rtl)
+
+    def test_oracle_ring_and_johnson_counters_simulate(self):
+        ring_plan = {
+            "top": "ring4", "behavior": "Bộ đếm vòng ring counter 4-bit",
+            "inputs": {"clk": 1, "rst": 1}, "outputs": {"q": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst", "cases": [],
+        }
+        ring_rtl = """module ring4(input wire clk, input wire rst, output reg [3:0] q);
+    always @(posedge clk) begin
+        if (rst) q <= 4'd1;
+        else q <= {q[2:0], q[3]};
+    end
+endmodule
+"""
+        self._sim_oracle(ring_plan, ring_plan["behavior"], ring_rtl)
+
+        john_plan = {
+            "top": "johnson4", "behavior": "Bộ đếm Johnson 4-bit",
+            "inputs": {"clk": 1, "rst": 1}, "outputs": {"q": 4},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst", "cases": [],
+        }
+        john_rtl = """module johnson4(input wire clk, input wire rst, output reg [3:0] q);
+    always @(posedge clk) begin
+        if (rst) q <= 4'd0;
+        else q <= {q[2:0], ~q[3]};
+    end
+endmodule
+"""
+        self._sim_oracle(john_plan, john_plan["behavior"], john_rtl)
+
+    def test_oracle_shift_add_multiplier_4bit_simulate(self):
+        plan = {
+            "top": "nhan_cong_dich_phai_4bit",
+            "behavior": "Mạch nhân cộng dịch phải 4-bit start/done",
+            "inputs": {"clk": 1, "rst": 1, "start": 1, "a": 4, "b": 4},
+            "outputs": {"product": 8, "done": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst", "cases": [],
+        }
+        rtl = """module nhan_cong_dich_phai_4bit(input wire clk, input wire rst, input wire start,
+    input wire [3:0] a, input wire [3:0] b, output reg [7:0] product, output reg done);
+    reg busy; reg [1:0] cnt; reg [7:0] acc; reg [3:0] m_reg; reg [4:0] sum; reg [7:0] next_acc;
+    always @(posedge clk) begin
+        if (rst) begin busy <= 0; cnt <= 0; acc <= 0; m_reg <= 0; product <= 0; done <= 0; end
+        else if (!busy) begin
+            done <= 0;
+            if (start) begin m_reg <= a; acc <= {4'd0, b}; cnt <= 0; busy <= 1; end
+        end else begin
+            sum = acc[0] ? ({1'b0, acc[7:4]} + {1'b0, m_reg}) : {1'b0, acc[7:4]};
+            next_acc = {sum, acc[3:1]};
+            acc <= next_acc;
+            if (cnt == 2'd3) begin busy <= 0; product <= next_acc; done <= 1; end
+            else cnt <= cnt + 2'd1;
+        end
+    end
+endmodule
+"""
+        self._sim_oracle(plan, plan["behavior"], rtl)
+
+    def test_oracle_uart_rx_8n1_simulate(self):
+        plan = {
+            "top": "uart_rx_8n1",
+            "behavior": "Bộ thu UART RX 8N1 1 clock/bit",
+            "inputs": {"clk": 1, "rst": 1, "rx": 1},
+            "outputs": {"data_out": 8, "valid": 1},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst", "cases": [],
+        }
+        rtl = """module uart_rx_8n1(input wire clk, input wire rst, input wire rx, output reg [7:0] data_out, output reg valid);
+    localparam [1:0] IDLE = 2'd0, DATA = 2'd1, STOP = 2'd2;
+    reg [1:0] state; reg [2:0] bit_idx; reg [7:0] shift_reg;
+    always @(posedge clk) begin
+        if (rst) begin state <= IDLE; bit_idx <= 0; shift_reg <= 0; data_out <= 0; valid <= 0; end
+        else begin
+            valid <= 0;
+            case (state)
+                IDLE: if (!rx) begin bit_idx <= 0; state <= DATA; end
+                DATA: begin
+                    shift_reg[bit_idx] <= rx;
+                    if (bit_idx == 3'd7) state <= STOP;
+                    else bit_idx <= bit_idx + 3'd1;
+                end
+                STOP: begin if (rx) begin data_out <= shift_reg; valid <= 1; end state <= IDLE; end
+                default: state <= IDLE;
+            endcase
+        end
+    end
+endmodule
+"""
+        self._sim_oracle(plan, plan["behavior"], rtl)
+
+    def test_oracle_single_port_ram_16x8_simulate(self):
+        plan = {
+            "top": "single_port_ram",
+            "behavior": "RAM đơn cổng đồng bộ 16x8-bit",
+            "inputs": {"clk": 1, "rst": 1, "we": 1, "addr": 4, "din": 8},
+            "outputs": {"dout": 8},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst", "cases": [],
+        }
+        rtl = """module single_port_ram(input wire clk, input wire rst, input wire we,
+    input wire [3:0] addr, input wire [7:0] din, output reg [7:0] dout);
+    reg [7:0] mem [0:15];
+    always @(posedge clk) begin
+        if (rst) dout <= 8'd0;
+        else if (we) begin mem[addr] <= din; dout <= din; end
+        else dout <= mem[addr];
+    end
+endmodule
+"""
+        self._sim_oracle(plan, plan["behavior"], rtl)
+
+    def test_oracle_lfsr_8bit_simulate(self):
+        plan = {
+            "top": "lfsr_8bit",
+            "behavior": "Thanh ghi dịch phản hồi tuyến tính LFSR 8-bit",
+            "inputs": {"clk": 1, "rst": 1, "en": 1},
+            "outputs": {"q": 8},
+            "clock": {"name": "clk", "edge": "posedge", "mhz": 50},
+            "synchronous_reset": "rst", "cases": [],
+        }
+        rtl = """module lfsr_8bit(input wire clk, input wire rst, input wire en, output reg [7:0] q);
+    always @(posedge clk) begin
+        if (rst) q <= 8'd1;
+        else if (en) q <= {q[6:0], q[7] ^ q[5] ^ q[4] ^ q[3]};
+    end
+endmodule
+"""
+        self._sim_oracle(plan, plan["behavior"], rtl)
+
 
 def run_e2e_suite(project_only: bool = False) -> int:
     flow.configure_console()

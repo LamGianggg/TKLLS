@@ -191,6 +191,30 @@
               class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
               BCD &rarr; Excess-3
             </button>
+            <button type="button" onclick="setPreset('lock', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              Khóa cửa (FSM)
+            </button>
+            <button type="button" onclick="setPreset('seq1011', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              Chuỗi 1011 (FSM)
+            </button>
+            <button type="button" onclick="setPreset('uart_tx', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              UART TX 8N1
+            </button>
+            <button type="button" onclick="setPreset('pwm', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              PWM 4-bit
+            </button>
+            <button type="button" onclick="setPreset('shift_reg', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              Shift Reg 4-bit
+            </button>
+            <button type="button" onclick="setPreset('mul4', this)"
+              class="preset-btn px-3.5 py-1.5 rounded-full bg-[#E3EEF9] hover:bg-white text-[#1B3A6B] font-bold shadow-sm transition">
+              Nhân dịch phải 4-bit
+            </button>
           </div>
         </div>
 
@@ -410,7 +434,13 @@
       traffic: `Thiết kế bộ điều khiển đèn giao thông 1 chiều (module traffic_light) dùng FSM case(state), có clk 50 MHz, reset đồng bộ rst=1 về trạng thái ĐỎ (red=1, yellow=0, green=0). Đầu ra 1-bit: red, yellow, green. Chu trình lặp theo chu kỳ clock: 3 chu kỳ XANH -> 1 chu kỳ VÀNG -> 2 chu kỳ ĐỎ.`,
       vending: `Thiết kế máy bán nước tự động (module vending_machine) dùng FSM 3 trạng thái case(state): S0 (0k), S5 (5k), S10 (10k); giá 15k (coin: 2'b00=0, 2'b01=5k, 2'b10=10k). Đầu vào: clk, rst (reset đồng bộ rst=1 đưa state về S0 và dispense=0, change=0), [1:0] coin. Đầu ra: dispense, change. Khi đang ở S5 và coin=10k hoặc ở S10 và coin=5k thì xuất dispense=1, change=0 trong 1 chu kỳ và về S0; khi ở S10 và coin=10k (tổng 20k) thì xuất dispense=1, change=1 trong 1 chu kỳ và về S0.`,
       fifo: `Thiết kế bộ nhớ đệm FIFO đồng bộ fifo_syn độ sâu 8 (8 phần tử 8-bit) tại cạnh lên clk, reset đồng bộ rst=1 làm rỗng FIFO (count=0, empty=1, full=0, data_out=0). Đầu vào: clk, rst, wr_en, rd_en, [7:0] data_in. Đầu ra: [7:0] data_out, full, empty.`,
-      bcd: `Thiết kế mạch tổ hợp chuyển đổi mã bcd_to_excess3 nhận đầu vào 4-bit bcd [3:0] và xuất ra đầu ra 4-bit excess3 [3:0] = bcd + 3 đối với các mã BCD hợp lệ 0..9 (với 10..15 giữ nguyên 0).`
+      bcd: `Thiết kế mạch tổ hợp chuyển đổi mã bcd_to_excess3 nhận đầu vào 4-bit bcd [3:0] và xuất ra đầu ra 4-bit excess3 [3:0] = bcd + 3 đối với các mã BCD hợp lệ 0..9 (với 10..15 giữ nguyên 0).`,
+      lock: `Thiết kế mạch khóa cửa mật khẩu 4-bit (module khoa_cua_4bit) dùng FSM case(state), có clk, reset đồng bộ rst=1 đưa unlock về 0, tín hiệu enter (1-bit) và key_in (4-bit). Mật khẩu đúng là chuỗi 3 -> 7 -> 2 -> 9; khi enter=1 nhập đúng đủ 4 số liên tiếp thì unlock=1 và giữ nguyên cho đến khi rst=1, nếu nhập sai thì quay về S0.`,
+      seq1011: `Thiết kế mạch phát hiện chuỗi bit nối tiếp 1011 (module sequence_detector_1011) dùng FSM Moore case(state), chồng lấp (overlapping). Đầu vào: clk, rst (reset đồng bộ rst=1 về S0), din. Đầu ra: dout (dout=1 khi nhận đủ chuỗi 1011).`,
+      uart_tx: `Thiết kế bộ phát UART TX 8N1 (module uart_tx_8n1) chế độ 1 clock/bit, có clk, reset đồng bộ rst=1 giữ tx=1, busy=0; khi start=1 truyền byte data_in [7:0] theo thứ tự start bit=0, 8 bit dữ liệu LSB trước, stop bit=1.`,
+      pwm: `Thiết kế mạch điều chế độ rộng xung PWM 4-bit (module pwm_4bit) tại cạnh lên clk, reset đồng bộ rst=1 đưa bộ đếm và pwm_out về 0. Đầu vào: clk, rst, [3:0] duty. Đầu ra: pwm_out (bằng 1 khi cnt < duty).`,
+      shift_reg: `Thiết kế thanh ghi dịch đa năng 4-bit (module shift_reg_universal) tại cạnh lên clk, reset đồng bộ rst=1 đưa q về 0. Đầu vào: clk, rst, [1:0] mode (00 giữ nguyên, 01 dịch phải sin_r, 10 dịch trái sin_l, 11 nạp song song data_in), sin_r, sin_l, [3:0] data_in. Đầu ra: [3:0] q.`,
+      mul4: `Thiết kế mạch nhân cộng dịch phải không dấu 4-bit (module nhan_cong_dich_phai_4bit) tại cạnh lên clk, reset đồng bộ rst=1; khi start=1 nhân hai số 4-bit a, b trong 4 chu kỳ rồi xuất product [7:0] và bật done=1.`
     };
 
     const DIAGRAM_TAB_ACTIVE = "px-3.5 py-1.5 rounded-full bg-[#5A80C4] text-white font-bold shadow-sm transition";

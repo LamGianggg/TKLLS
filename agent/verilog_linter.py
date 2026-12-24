@@ -257,6 +257,83 @@ class VerilogLinter:
                 MaNguon,
             )
 
+            # Hoist block-local `reg`/`wire`/`integer` declarations inside unnamed `always ... begin ... end`
+            # blocks to module scope (fixes Verilog-2001 error: "Variable declaration in unnamed block requires SystemVerilog").
+            KhaiBaoNgoai = []
+            _decl_line_re = re.compile(
+                r"^([ \t]*)(reg|wire|integer)\s+((?:signed\s*)?(?:\[[^\]]+\]\s*)?[A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*;\s*$"
+            )
+            _tok_block_re = re.compile(
+                r"\b(always|function|endfunction|begin|end)\b(\s*:\s*[A-Za-z_][A-Za-z0-9_]*)?"
+            )
+            MaLines = MaNguon.splitlines()
+            in_fn = False
+            in_always = False
+            block_stack: list[bool] = []  # True if named block (`begin : name`)
+            existing_module_decls: set[str] = set()
+            # Pre-scan module-level declarations (depth == 0)
+            scan_fn = False
+            scan_depth = 0
+            for raw_ln in MaLines:
+                s_ln = VerilogLinter.strip_comments(raw_ln)
+                for tm in _tok_block_re.finditer(s_ln):
+                    kw = tm.group(1)
+                    if kw == "function":
+                        scan_fn = True
+                    elif kw == "endfunction":
+                        scan_fn = False
+                    elif kw == "begin" and not scan_fn:
+                        scan_depth += 1
+                    elif kw == "end" and not scan_fn and scan_depth > 0:
+                        scan_depth -= 1
+                if not scan_fn and scan_depth == 0:
+                    dm = _decl_line_re.match(s_ln)
+                    if dm:
+                        for nm in re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b", re.sub(r"\[[^\]]*\]|\bsigned\b", " ", dm.group(3))):
+                            existing_module_decls.add(nm)
+
+            kept_lines = []
+            hoisted_names: set[str] = set()
+            for raw_ln in MaLines:
+                s_ln = VerilogLinter.strip_comments(raw_ln)
+                if not in_fn and in_always and block_stack and (not block_stack[-1]):
+                    dm = _decl_line_re.match(s_ln)
+                    if dm:
+                        dtype = dm.group(2)
+                        rest = dm.group(3).strip()
+                        names_here = re.findall(
+                            r"\b([A-Za-z_][A-Za-z0-9_]*)\b",
+                            re.sub(r"\[[^\]]*\]|\bsigned\b", " ", rest),
+                        )
+                        if names_here and all(n not in existing_module_decls and n not in hoisted_names for n in names_here):
+                            KhaiBaoNgoai.append(f"    {dtype} {rest};")
+                            hoisted_names.update(names_here)
+                        continue
+                kept_lines.append(raw_ln)
+                for tm in _tok_block_re.finditer(s_ln):
+                    kw = tm.group(1)
+                    is_named = bool(tm.group(2))
+                    if kw == "function":
+                        in_fn = True
+                    elif kw == "endfunction":
+                        in_fn = False
+                    elif kw == "always" and not in_fn:
+                        in_always = True
+                    elif kw == "begin" and not in_fn:
+                        block_stack.append(is_named)
+                    elif kw == "end" and not in_fn and block_stack:
+                        block_stack.pop()
+                        if not block_stack:
+                            in_always = False
+
+            if KhaiBaoNgoai:
+                MaNguon = "\n".join(kept_lines)
+                hoist_block = "\n".join(KhaiBaoNgoai) + "\n"
+                if re.search(r"\balways\b", MaNguon):
+                    MaNguon = re.sub(r"(?m)^([ \t]*)(always\b)", lambda m: hoist_block + m.group(0), MaNguon, count=1)
+                else:
+                    MaNguon = re.sub(r"\bendmodule\b", hoist_block + "endmodule", MaNguon, count=1)
+
         return MaNguon
 
     @staticmethod
