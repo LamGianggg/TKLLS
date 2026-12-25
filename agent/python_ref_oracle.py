@@ -7,6 +7,8 @@ verification without ever calling Python `exec()` or `eval()`.
 from __future__ import annotations
 
 import ast
+import json
+import random
 import re
 from typing import Any
 
@@ -21,6 +23,7 @@ MAX_SEQ_LEN = 1024
 MAX_POW_EXP = 32
 MAX_POW_BASE = 1024
 MAX_CALL_DEPTH = 16
+STRESS_ROWS = 24
 
 _ALLOWED_ATTRS = frozenset({
     "get",
@@ -646,6 +649,79 @@ def _check_non_degenerate(rows: list[dict[str, int]], behavior: str) -> None:
         raise ValueError("Mọi ngõ ra từ python_ref đều bằng 0 (bộ kích thích suy biến).")
 
 
+def _finish_cases(plan: dict, run_row, base: list[dict[str, int]], rst: tuple[str, int] | None = None) -> None:
+    """Fill plan["cases"] from the reference, then append seeded random rows marked "stress".
+
+    Stress rows exercise scenarios the planner did not think of. They may hit behavior the spec leaves open
+    (full FIFO, invalid BCD), so the testbench reports a mismatch there as a warning, never as a failure.
+    """
+    cases = [{"in": row, "out": run_row(row)} for row in base]
+    _check_non_degenerate([c["out"] for c in cases], str(plan.get("behavior") or ""))
+    plan["cases"] = cases
+    plan["oracle_source"] = "python_ref"
+    _cleanup_ref_fields(plan)
+    validate_contract(plan)
+
+    ports = plan["inputs"]
+    rng = random.Random(2001)
+    stress = []
+    try:
+        for i in range(STRESS_ROWS):
+            row = {p: rng.getrandbits(ports[p]) for p in base[0]}
+            if rst:
+                # One reset in the middle, driven exactly like the first row, catches registers left out of the reset branch.
+                row = dict(base[0]) if i == STRESS_ROWS // 2 else {**row, rst[0]: 1 - rst[1]}
+            stress.append({"in": row, "out": run_row(row), "stress": True})
+        validate_contract({**plan, "cases": cases + stress})
+    except (ValueError, TypeError, KeyError, IndexError, ArithmeticError):
+        return  # The reference only covers the planned inputs: keep the planned rows.
+    plan["cases"] = cases + stress
+
+
+def is_model_written(contract: dict) -> bool:
+    """True when the expected outputs come from the model, so failing RTL may be right and the vectors wrong."""
+    if contract.get("verification_mode") == "smoke_vectors" or contract.get("oracle_source") == "python_ref_vote":
+        return False
+    return bool(contract.get("oracle_source")) or not contract.get("oracle_reconciled")
+
+
+def votes_needed(contract: dict) -> int:
+    """Distinct failing RTLs before questioning the vectors: an executed reference earns more trust than hand-worked rows."""
+    return 2 if str(contract.get("oracle_source") or "").startswith("python_ref") else 1
+
+
+def second_reference(contract: dict, request: str, generate) -> dict | None:
+    """Ask for an independent reference and replay the SAME planned stimuli through it.
+
+    Returns a contract with the new expected outputs, or None when no usable reference was produced.
+    """
+    probe = {
+        k: contract.get(k)
+        for k in ("top", "behavior", "inputs", "outputs", "clock", "synchronous_reset", "asynchronous_reset")
+    }
+    hs = contract.get("handshake") or {}
+    is_hs = contract.get("verification_mode") == "python_handshake"
+    query = request + "\nAgreed interface JSON:\n" + json.dumps(probe, ensure_ascii=False)
+    try:
+        try:
+            reply, _ = generate(query, PYTHON_REF_FOR_HEADER_PLAN, True, temperature=0.5)
+        except TypeError:
+            reply, _ = generate(query, PYTHON_REF_FOR_HEADER_PLAN, True)
+        obj = json.loads(reply[reply.index("{") : reply.rindex("}") + 1])
+        probe["python_ref"] = obj["python_ref"]
+        probe["ref_mode"] = "handshake" if is_hs else ("sequential" if contract.get("clock") else "combinational")
+        if is_hs:
+            probe["handshake"] = {k: hs.get(k) for k in ("start", "done", "max_latency")}
+        rows = hs.get("transactions") if is_hs else [c for c in contract["cases"] if not c.get("stress")]
+        probe["stimuli"] = [r["in"] for r in rows]
+        if not reconcile_python_ref_oracle(probe, request):
+            return None
+    except (ValueError, KeyError, TypeError, IndexError, ArithmeticError, OSError, RuntimeError):
+        return None
+    probe["oracle_reconciled"] = True
+    return probe
+
+
 def _cleanup_ref_fields(plan: dict, keep_handshake: bool = False) -> None:
     for key in ("python_ref", "stimuli", "ref_mode"):
         plan.pop(key, None)
@@ -694,16 +770,7 @@ def reconcile_python_ref_oracle(plan: dict, prompt_text: str = "") -> bool:
         norm_stim = _supplement_stimuli(norm_stim, inputs, target_min=6, target_max=20)
         if len(norm_stim) < 2:
             raise ValueError("Cần ít nhất 2 vector kiểm thử cho mạch tổ hợp.")
-        cases = []
-        for inp_d in norm_stim:
-            raw_out = vm.call("compute", dict(inp_d))
-            out_d = _coerce_out_dict(raw_out, outputs)
-            cases.append({"in": inp_d, "out": out_d})
-        _check_non_degenerate([c["out"] for c in cases], behavior)
-        plan["cases"] = cases
-        plan["oracle_source"] = "python_ref"
-        _cleanup_ref_fields(plan, keep_handshake=False)
-        validate_contract(plan)
+        _finish_cases(plan, lambda row: _coerce_out_dict(vm.call("compute", dict(row)), outputs), norm_stim)
         return True
 
     if not isinstance(clock, dict) or not isinstance(clock.get("name"), str) or inputs.get(clock["name"]) != 1:
@@ -732,16 +799,12 @@ def reconcile_python_ref_oracle(plan: dict, prompt_text: str = "") -> bool:
             raise ValueError("stimuli tuần tự cần từ 2 tới 64 chu kỳ.")
 
         state: dict[str, Any] = {}
-        cases = []
-        for inp_d in norm_stim:
-            raw_out = vm.call("step", state, dict(inp_d))
-            out_d = _coerce_out_dict(raw_out, outputs)
-            cases.append({"in": inp_d, "out": out_d})
-        _check_non_degenerate([c["out"] for c in cases], behavior)
-        plan["cases"] = cases
-        plan["oracle_source"] = "python_ref"
-        _cleanup_ref_fields(plan, keep_handshake=False)
-        validate_contract(plan)
+        _finish_cases(
+            plan,
+            lambda row: _coerce_out_dict(vm.call("step", state, dict(row)), outputs),
+            norm_stim,
+            (rst_port, rst_act) if rst_port in drives else None,
+        )
         return True
 
     if ref_mode == "handshake":

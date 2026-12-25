@@ -105,7 +105,8 @@ class DesignTests(unittest.TestCase):
         if not (find_iverilog() or find_modelsim()):
             self.skipTest("requires HDL simulator")
         src = "module and2(input a, input b, output y); assign y = a & b; endmodule"
-        replies = [(json.dumps(and_plan()), {}), (src.replace("&", "|"), {}), (src, {})]
+        replies = [(json.dumps(and_plan()), {}), (src.replace("&", "|"), {}),
+                   ("no usable second reference", {}), (src, {})]
         with tempfile.TemporaryDirectory() as d, patch.object(design, "api_generate", side_effect=replies) as g:
             self.assertEqual(design.main(["--mode", "api", "--prompt", "Cổng AND hai ngõ vào.",
                                          "--out", d, "--project-only"]), 0)

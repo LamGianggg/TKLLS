@@ -52,19 +52,23 @@ from local_api import (
     checkpoint_path,
     default_adapter_for,
     is_large_model,
+    parallel_width,
     server_path,
 )
 from model_flow import (
-    _strip_rag_prefix,
     export_quartus,
     extract_rtl,
     make_prompt,
+    race_candidates,
+    race_variants,
     reflection_diagnostic,
+    repair_prompt as build_repair_prompt,
     retrieve,
     simulate,
+    vote_second_reference,
 )
 from port_auditor import PortAuditor
-from python_ref_oracle import render_handshake_testbench
+from python_ref_oracle import is_model_written, render_handshake_testbench, second_reference, votes_needed
 from spec_analyzer import SpecAnalyzer
 from synthesis_profiler import SynthesisProfiler
 from verilog_linter import VerilogLinter
@@ -196,6 +200,16 @@ def _is_repair_prompt(prompt: str) -> bool:
     )
 
 
+def _remote_token(url: str, api_key: str = "") -> str:
+    """Server-side tokens only go to the configured server, never to a URL a web visitor typed in."""
+    if api_key.strip():
+        return api_key.strip()
+    configured = os.getenv("TKLLS_REMOTE_URL", "").strip().rstrip("/")
+    if not configured or url != configured:
+        return ""
+    return (os.getenv("TKLLS_REMOTE_API_KEY", "") or os.getenv("HF_TOKEN", "")).strip()
+
+
 def probe_remote_vllm(
     remote_url: str = "", timeout: float = 1.2, api_key: str = ""
 ) -> Dict[str, Any]:
@@ -203,11 +217,7 @@ def probe_remote_vllm(
     url = (remote_url or os.getenv("TKLLS_REMOTE_URL", "") or DEFAULT_REMOTE_URL).strip().rstrip("/")
     if not url:
         return {"ok": False, "url": "", "models": [], "error": "Chưa cấu hình URL server GPU."}
-    token = (
-        api_key
-        or os.getenv("TKLLS_REMOTE_API_KEY", "")
-        or os.getenv("HF_TOKEN", "")
-    ).strip()
+    token = _remote_token(url, api_key)
     headers = {"User-Agent": DEFAULT_USER_AGENT}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -229,18 +239,32 @@ def probe_remote_vllm(
         return {"ok": False, "url": url, "models": [], "error": str(exc_models)}
 
 
+_REMOTE_RETRY_DELAYS = (3.0, 8.0)
+_SERVERLESS_REMOTE_HINTS = (
+    ".modal.run",
+    ".runpod.ai",
+    ".runpod.net",
+    ".endpoints.huggingface.cloud",
+    ".trycloudflare.com",
+)
+
+
+def _is_serverless_remote_url(url: str) -> bool:
+    if os.getenv("TKLLS_REMOTE_SERVERLESS", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    low = (url or "").strip().lower()
+    return any(hint in low for hint in _SERVERLESS_REMOTE_HINTS)
+
+
 def _make_remote_generator(
     remote_url: str, api_key: str = ""
 ) -> Callable[..., Tuple[str, Dict[str, Any]]]:
     url = (remote_url or DEFAULT_REMOTE_URL).strip().rstrip("/")
-    token = (
-        api_key
-        or os.getenv("TKLLS_REMOTE_API_KEY", "")
-        or os.getenv("HF_TOKEN", "")
-    ).strip()
+    token = _remote_token(url, api_key)
     opener = build_opener(ProxyHandler({}))
 
-    probe = probe_remote_vllm(url, timeout=2.0, api_key=token)
+    probe_timeout = 1.5 if _is_serverless_remote_url(url) else 2.0
+    probe = probe_remote_vllm(url, timeout=probe_timeout, api_key=token)
     served = set(probe.get("models") or [])
     first_served = probe["models"][0] if probe.get("models") else ""
 
@@ -295,20 +319,41 @@ def _make_remote_generator(
             headers["Authorization"] = f"Bearer {token}"
 
         req = Request(chat_url, json.dumps(payload).encode("utf-8"), headers)
-        try:
-            with opener.open(req, timeout=420) as reply:
-                data = json.load(reply)
-        except HTTPError as err:
-            detail = err.read(800).decode("utf-8", errors="replace")
-            raise ValueError(f"Remote GPU HTTP {err.code}: {detail}") from err
-        except URLError as err:
-            raise RuntimeError(f"Không kết nối được GPU server {url}: {err.reason}") from err
+        data = None
+        last_exc: Optional[Exception] = None
+        retry_delays = _REMOTE_RETRY_DELAYS
+        for attempt in range(len(retry_delays) + 1):
+            try:
+                with opener.open(req, timeout=420) as reply:
+                    data = json.load(reply)
+                    break
+            except HTTPError as err:
+                detail = err.read(800).decode("utf-8", errors="replace")
+                last_exc = ValueError(f"Remote GPU HTTP {err.code}: {detail}")
+                if err.code in (502, 503, 504) and attempt < len(retry_delays):
+                    if retry_delays[attempt] > 0:
+                        time.sleep(retry_delays[attempt])
+                    continue
+                raise last_exc from err
+            except URLError as err:
+                last_exc = RuntimeError(f"Không kết nối được GPU server {url}: {err.reason}")
+                if attempt < len(retry_delays):
+                    if retry_delays[attempt] > 0:
+                        time.sleep(retry_delays[attempt])
+                    continue
+                raise last_exc from err
+        if data is None:
+            raise (last_exc if last_exc is not None else RuntimeError(f"Remote GPU ({url}) failed."))
 
         choice = data["choices"][0]
         if choice.get("finish_reason") == "length":
             raise OutputLimitError("Model đã đạt giới hạn token. Hãy rút gọn đặc tả.")
         return choice["message"]["content"], data.get("usage", {})
 
+    auth = {"Authorization": f"Bearer {token}"} if token else {}
+    generate_remote.parallel = parallel_width(  # type: ignore[attr-defined]
+        _normalize_openai_endpoint(url, "/v1/models"), {"User-Agent": DEFAULT_USER_AGENT, **auth}
+    )
     return generate_remote
 
 
@@ -699,7 +744,10 @@ def resolve_backend(
         )
 
     # Auto mode priority: explicit TKLLS_REMOTE_URL -> default 127.0.0.1:18080 -> Local GGUF -> Cloud API
-    if explicit_remote and probe_remote_vllm(explicit_remote, api_key=remote_api_key).get("ok"):
+    if explicit_remote and (
+        _is_serverless_remote_url(explicit_remote)
+        or probe_remote_vllm(explicit_remote, api_key=remote_api_key).get("ok")
+    ):
         return f"remote_vllm ({explicit_remote})", _make_remote_generator(explicit_remote, api_key=remote_api_key)
     if (not explicit_remote) and probe_remote_vllm(DEFAULT_REMOTE_URL, timeout=0.6, api_key=remote_api_key).get("ok"):
         return f"remote_vllm ({DEFAULT_REMOTE_URL})", _make_remote_generator(DEFAULT_REMOTE_URL, api_key=remote_api_key)
@@ -729,7 +777,7 @@ def _compute_verification_badge(
     oracle_src = str(contract.get("oracle_source") or "")
     if testbench_mode == "supplied":
         return "Supplied TB", ""
-    if testbench_mode == "python_handshake_tb":
+    if testbench_mode == "python_handshake_tb" and oracle_src != "python_ref_vote":
         return "Python Handshake Oracle", ""
     if testbench_mode == "smoke_vectors":
         return (
@@ -738,7 +786,12 @@ def _compute_verification_badge(
         )
     if oracle_src == "python_ref":
         return "Python Ref Oracle", ""
-    if contract.get("oracle_reconciled"):
+    if oracle_src == "python_ref_vote":
+        return (
+            "Python Ref (biểu quyết 2/3)",
+            "Oracle đầu tiên bị bác bỏ, RTL khớp với oracle độc lập thứ hai. Nên xem lại testbench trước khi nạp FPGA.",
+        )
+    if contract.get("oracle_reconciled") and oracle_src != "model_expression":
         return "Deterministic Oracle", ""
     return "Contract Vectors", ""
 
@@ -1135,8 +1188,18 @@ def _sync_verify_eda(
     attempts_meta = list(job_cur.get("attempts_meta") or [])
     attempts_meta.append({"attempt": att_idx, "status": status})
 
+    warning = job_cur.get("verification_warning", "")
+    m_warn = re.search(r"SPEC2RTL_WARN (.*)", sim_log) if passed else None
+    if m_warn:
+        warning = (
+            warning + " Lệch mô hình tham chiếu ở kịch bản ngẫu nhiên: " + m_warn.group(1).strip()
+            + ". Kiểm tra xem đặc tả có quy định trường hợp này không."
+        ).strip()
+
     update_job(
         job_id,
+        verification_warning=warning,
+        stress_warning=bool(m_warn),
         passed=passed,
         sim_log=sim_log,
         lint_report=lint_summary,
@@ -1149,6 +1212,37 @@ def _sync_verify_eda(
         "sim_log": sim_log[:4000],
         "sim_stage": "sim" if status != "invalid_rtl" else "extract",
     }
+
+
+def _vote_on_reference(
+    job_id: str, run_p: Path, contract: Dict[str, Any], top: str, tb_module: str, generate_fn: Callable[..., Any]
+) -> str:
+    """Return the RTL confirmed by a second independent reference, or "" to keep repairing."""
+    by_code: Dict[str, Path] = {}
+    for path in sorted(run_p.glob(f"attempt-*/**/{top}.v")):
+        code = _read_text(path)
+        if not (path.parent / "extract_error.txt").is_file() and VerilogLinter.lint_check(code, contract=contract)["valid"]:
+            by_code.setdefault(code, path)
+    if len(by_code) < votes_needed(contract):
+        return ""
+    request = _read_text(run_p / "request.txt").strip()
+    won, alt, verdict = vote_second_reference(
+        contract, list(by_code.values()), run_p, top, tb_module,
+        lambda: second_reference(contract, request, generate_fn),
+    )
+    if won is None or alt is None:
+        return ""
+    tb_mode = (get_job(job_id) or {}).get("testbench_mode", "contract_vectors")
+    badge, warn_msg = _compute_verification_badge(tb_mode, alt)
+    update_job(
+        job_id,
+        testbench_code=_read_text(run_p / "testbench.v"),
+        oracle_source=alt["oracle_source"],
+        verification_badge=badge,
+        verification_warning=warn_msg,
+        step_label=f"Trọng tài oracle: {verdict}",
+    )
+    return list(by_code)[won]
 
 
 def _sync_reflection_repair(
@@ -1190,28 +1284,10 @@ def _sync_reflection_repair(
         (run_p / f"attempt-{new_retry}" / "diagnosis.txt").write_text(diagnosis, encoding="utf-8")
 
     is_invalid = (run_p / f"attempt-{new_retry}" / "extract_error.txt").is_file()
-    if is_invalid or new_retry >= 3:
-        repair_prompt = (
-            _strip_rag_prefix(base_prompt)
-            + "\nPrevious attempt failed with:\n"
-            + (sim_log or "")[-1500:]
-            + ("\n" + diagnosis if diagnosis else "")
-            + "\nRewrite the complete Verilog-2001 module cleanly from scratch following the reference pattern and exact cycle trace above."
-        )
-        adapter_scale = 0.0
-        temp = 0.45
-    else:
-        repair_prompt = (
-            _strip_rag_prefix(base_prompt)
-            + "\nRepair this RTL:\n"
-            + cur_rtl[:12000]
-            + "\nVerification feedback:\n"
-            + (sim_log or "")[-3000:]
-            + ("\n" + diagnosis if diagnosis else "")
-            + "\nReturn the complete corrected Verilog-2001 module."
-        )
-        adapter_scale = 0.5
-        temp = 0.25 if new_retry == 1 else 0.45
+    rewrite = is_invalid or new_retry >= 3
+    repair_prompt = build_repair_prompt(base_prompt, cur_rtl, sim_log or "", diagnosis, rewrite=rewrite)
+    adapter_scale = 0.0 if rewrite else 0.5
+    temp = 0.25 if new_retry == 1 and not rewrite else 0.45
 
     (attempt_dir / "request.txt").write_text(repair_prompt, encoding="utf-8")
 
@@ -1228,12 +1304,32 @@ def _sync_reflection_repair(
             remote_api_key=remote_api_key,
         )
 
-    try:
-        reply, _usage = generate_fn(
-            repair_prompt, INSTRUCTION, False, adapter_scale=adapter_scale, temperature=temp
+    # Designs failed model-written vectors: question the vectors before spending more repairs.
+    voted_rtl = ""
+    if contract and (get_job(job_id) or {}).get("testbench_mode") != "supplied" and is_model_written(contract):
+        voted_rtl = _vote_on_reference(job_id, run_p, contract, top, tb_module, generate_fn)
+
+    width = getattr(generate_fn, "parallel", 1)
+    if voted_rtl:
+        reply = voted_rtl
+    elif width > 1:
+        variants = race_variants(
+            (repair_prompt, temp, adapter_scale), base_prompt, cur_rtl, sim_log or "", diagnosis, width
         )
-    except TypeError:
-        reply, _usage = generate_fn(repair_prompt, INSTRUCTION, False)
+        best, _finished = race_candidates(
+            lambda q, temperature, adapter_scale: generate_fn(
+                q, INSTRUCTION, False, adapter_scale=adapter_scale, temperature=temperature
+            ),
+            variants, attempt_dir, top, Path(tb_path), tb_module, contract or None,
+        )
+        reply = best["reply"]
+    else:
+        try:
+            reply, _usage = generate_fn(
+                repair_prompt, INSTRUCTION, False, adapter_scale=adapter_scale, temperature=temp
+            )
+        except TypeError:
+            reply, _usage = generate_fn(repair_prompt, INSTRUCTION, False)
     (attempt_dir / "response.txt").write_text(reply, encoding="utf-8")
 
     try:
@@ -1354,7 +1450,7 @@ def _sync_generate_diagrams(
                     "ppa": ppa_info or {},
                     "quartus": "project_only",
                 }
-                record_verified_run(run_p, fly_summary, contract=contract, ingest_kb=True)
+                record_verified_run(run_p, fly_summary, contract=contract, ingest_kb=not cur_job.get("stress_warning"))
             except Exception:
                 pass
 
@@ -1506,13 +1602,17 @@ def get_transient_job_config(job_id: str) -> Dict[str, str]:
         return dict(_TRANSIENT_SECRETS.get(job_id, {}))
 
 
+# pyzeebe defaults to 10 s, after which Zeebe hands the same step out again; a 14B cold start takes minutes.
+_ZEEBE_TASK_TIMEOUT_MS = 30 * 60 * 1000
+
+
 def build_worker(grpc_address: str = "localhost:26500"):
     if not HAS_PYZEEBE:
         raise RuntimeError("pyzeebe chưa được cài đặt trong môi trường Python này.")
     channel = create_insecure_channel(grpc_address=grpc_address)
     worker = ZeebeWorker(channel)
 
-    @worker.task(task_type="spec-analyzer")
+    @worker.task(task_type="spec-analyzer", timeout_ms=_ZEEBE_TASK_TIMEOUT_MS)
     async def handle_spec_analyzer(job_id: str, prompt: str) -> Dict[str, Any]:
         job = get_job(job_id) or {}
         cfg = get_transient_job_config(job_id)
@@ -1535,7 +1635,7 @@ def build_worker(grpc_address: str = "localhost:26500"):
             pop_transient_job_config(job_id)
         return res
 
-    @worker.task(task_type="verilog-generator")
+    @worker.task(task_type="verilog-generator", timeout_ms=_ZEEBE_TASK_TIMEOUT_MS)
     async def handle_verilog_generator(
         job_id: str, run_dir: str, module_name: str
     ) -> Dict[str, Any]:
@@ -1556,7 +1656,7 @@ def build_worker(grpc_address: str = "localhost:26500"):
             cfg.get("remote_api_key", ""),
         )
 
-    @worker.task(task_type="eda-verifier")
+    @worker.task(task_type="eda-verifier", timeout_ms=_ZEEBE_TASK_TIMEOUT_MS)
     async def handle_eda_verifier(
         job_id: str, run_dir: str, rtl_path: str, tb_path: str, tb_module: str, retry_count: int = 0
     ) -> Dict[str, Any]:
@@ -1564,7 +1664,7 @@ def build_worker(grpc_address: str = "localhost:26500"):
             _sync_verify_eda, job_id, run_dir, rtl_path, tb_path, tb_module, retry_count
         )
 
-    @worker.task(task_type="reflection-repair")
+    @worker.task(task_type="reflection-repair", timeout_ms=_ZEEBE_TASK_TIMEOUT_MS)
     async def handle_reflection_repair(
         job_id: str,
         run_dir: str,
@@ -1595,7 +1695,7 @@ def build_worker(grpc_address: str = "localhost:26500"):
             cfg.get("remote_api_key", ""),
         )
 
-    @worker.task(task_type="diagram-generator")
+    @worker.task(task_type="diagram-generator", timeout_ms=_ZEEBE_TASK_TIMEOUT_MS)
     async def handle_diagram_generator(
         job_id: str, run_dir: str, rtl_path: str, module_name: str, passed: bool = False, tb_path: str = ""
     ) -> Dict[str, Any]:

@@ -80,7 +80,7 @@ Hệ thống thiết kế **1 module Verilog-2001 đơn lẻ** (tổ hợp hoặ
 - **Icarus Verilog** (`iverilog`, `vvp`) hoặc ModelSim nằm trong `PATH` (hoặc `../.eda-tools/mingw64/bin`).
 - **Altera Quartus II 13.0sp1** (mặc định tổng hợp cho FPGA Cyclone II `EP2C35F672C6`).
 - **Model local**: Đặt [Qwen2.5-Coder-14B-Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct-GGUF) (`qwen2.5-coder-14b-instruct-q4_k_m.gguf` hoặc `IQ4_XS`) hoặc [Qwen2.5-Coder-7B-Instruct Q4_K_M GGUF](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF) tại `D:\verilogDB\models\` (hoặc `%LOCALAPPDATA%\TKLLS\models\`) và `llama-server.exe` trong `PATH` (hoặc `../.eda-tools/llama/`).
-  - Các biến môi trường tùy chỉnh: `QWEN_GGUF` (đường dẫn file GGUF), `LLAMA_SERVER`, `TKLLS_GPU_LAYERS` (mặc định `10` cho 14B trên GPU 4 GB VRAM kèm KV-cache `q8_0`), `TKLLS_RTL_LORA`, hoặc `TKLLS_REMOTE_URL` (kết nối thẳng tới server GPU Lab `serve_lab_api.py` / `vLLM`).
+  - Các biến môi trường tùy chỉnh: `QWEN_GGUF` (đường dẫn file GGUF), `LLAMA_SERVER`, `TKLLS_GPU_LAYERS` (mặc định `10` cho 14B trên GPU 4 GB VRAM kèm KV-cache `q8_0`), `TKLLS_RTL_LORA`, hoặc `TKLLS_REMOTE_URL` (kết nối thẳng tới server GPU Lab `serve_lab_api.py` / `vLLM`). Khi server là vLLM, mỗi lượt sửa lỗi chạy đua 3 ứng viên song song; đổi số lượng bằng `TKLLS_PARALLEL` (1–6, `1` là tắt).
 
 ### 5.2. Chạy tạo mạch tương tác
 Mở trực tiếp **`TaoMach.cmd`** (tự động chọn model 14B trong `D:\verilogDB\models\` kèm adapter `rtl14b-kb4-orpo-lora.gguf`, hoặc fallback sang 7B) và gõ yêu cầu tiếng Việt, hoặc chạy từ PowerShell:

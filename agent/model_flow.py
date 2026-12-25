@@ -7,11 +7,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -248,10 +250,13 @@ def simulate(folder, rtl, tb, tb_top):
             [ms["vlog"], rtl, tb],
             [ms["vsim"], "-c", "work." + tb_top, "-do", "run -all; quit -f"],
         ]
+    # Generated benches finish well under a second: only RTL with an endless loop gets near 15 s. Supplied benches may be long.
+    bench = (Path(folder) / tb).read_text(encoding="utf-8", errors="replace")
+    limit = 15 if re.search(r"SPEC2RTL_FAIL (case=|smoke |tx=)", bench) else 60
     logs = []
     for step in steps:
         try:
-            rc, log = command(step, folder, 60)
+            rc, log = command(step, folder, limit)
         except subprocess.TimeoutExpired:
             return "failed", "\n".join(logs + ["Simulation timeout"])
         logs.append(log)
@@ -504,9 +509,166 @@ def _strip_rag_prefix(base_prompt: str) -> str:
     return base_prompt.split("\nRelated implementation examples.", 1)[0]
 
 
-def evaluate(result, generate, prompt, args, folder, tb, top, tb_top, initial_rtl=None, contract=None):
+def repair_prompt(base_prompt, reply, log, diagnosis, rewrite):
+    tail = "\n" + diagnosis if diagnosis else ""
+    if rewrite:
+        # Drop broken prior text to break anchoring bias and regenerate cleanly
+        return (
+            _strip_rag_prefix(base_prompt)
+            + "\nPrevious attempt failed with:\n"
+            + log[-1500:]
+            + tail
+            + "\nRewrite the complete Verilog-2001 module cleanly from scratch following the reference pattern and exact cycle trace above."
+        )
+    return (
+        _strip_rag_prefix(base_prompt)
+        + "\nRepair this RTL:\n"
+        + reply[:12000]
+        + "\nVerification feedback:\n"
+        + log[-3000:]
+        + tail
+        + "\nReturn the complete corrected Verilog-2001 module."
+    )
+
+
+def call_generator(generate, prompt, temperature, adapter_scale):
+    try:
+        return generate(prompt, temperature=temperature, adapter_scale=adapter_scale)
+    except TypeError:
+        try:
+            return generate(prompt, temperature=temperature)
+        except TypeError:
+            return generate(prompt)
+
+
+def verify_reply(reply, folder, top, tb, tb_top, contract=None):
+    """Extract, simulate and lint one model reply inside its own folder."""
+    (folder / "response.txt").write_text(reply, encoding="utf-8")
+    out = {"dir": folder, "reply": reply, "code": "", "rtl": folder / (top + ".v"), "lint": None}
+    try:
+        code = extract_rtl(reply, top)
+    except ValueError as err:
+        out.update(status="invalid_rtl", log=str(err))
+    else:
+        out["rtl"].write_text(code, encoding="utf-8")
+        status, log = simulate(folder, out["rtl"], tb, tb_top)
+        lint = VerilogLinter.lint_check(code, contract=contract) if contract else {"valid": True, "issues": [], "warnings": []}
+        if status == "passed" and not lint["valid"]:
+            status = "failed"
+            log = (log + "\nStatic contract/reset lint gate failed:\n" + "\n".join(lint["issues"])).strip()
+        out.update(status=status, log=log, code=code, reply=code, lint=lint)
+    (folder / "verification.log").write_text(out["log"], encoding="utf-8")
+    return out
+
+
+def _progress(cand):
+    """How far a failing candidate got: later failing case is closer to correct."""
+    if cand["status"] == "invalid_rtl":
+        return -1
+    m = re.search(r"SPEC2RTL_FAIL\s+(?:case|tx)=(\d+)", cand["log"])
+    return int(m.group(1)) if m else 0
+
+
+def race_candidates(generate, variants, attempt, top, tb, tb_top, contract=None):
+    """Run every (prompt, temperature, adapter_scale) at once. Return (best, all finished candidates).
+
+    The first passing candidate wins without waiting for the slower ones. The winner, or the failing candidate
+    that got furthest, is copied into the attempt folder, where the flywheel and web UI expect it.
+    """
+    done = queue.Queue()
+
+    def work(index, variant):
+        try:
+            folder = attempt / f"cand-{index}"
+            folder.mkdir()
+            (folder / "request.txt").write_text(variant[0], encoding="utf-8")
+            reply, usage = call_generator(generate, *variant)
+            done.put({**verify_reply(reply, folder, top, tb, tb_top, contract), "usage": usage})
+        except Exception as err:  # reported by the caller when no candidate survives
+            done.put(err)
+
+    for index, variant in enumerate(variants, 1):
+        threading.Thread(target=work, args=(index, variant), daemon=True).start()
+    finished, errors = [], []
+    for _ in variants:
+        item = done.get()
+        if isinstance(item, Exception):
+            errors.append(item)
+            continue
+        finished.append(item)
+        if item["status"] == "passed":
+            break
+    if not finished:
+        raise errors[0]
+    best = max(finished, key=lambda c: (c["status"] == "passed", _progress(c)))
+    promote_candidate(best, attempt)
+    return best, finished
+
+
+def promote_candidate(cand, attempt):
+    if cand["dir"] != attempt:
+        shutil.copytree(cand["dir"], attempt, dirs_exist_ok=True)
+
+
+def race_variants(first, base_prompt, reply, log, diagnosis, width):
+    """Pair the normal repair request with a clean rewrite and a fresh sample: three different routes to a fix."""
+    others = [
+        (repair_prompt(base_prompt, reply, log, diagnosis, rewrite=True), 0.35, 0.0),
+        (base_prompt, 0.55, 1.0),
+    ]
+    more = [(p, min(0.9, t + 0.2), s) for p, t, s in [first] + others]
+    return ([first] + others + more)[:width]
+
+
+def vote_second_reference(contract, rtls, folder, top, tb_top, arbiter):
+    """Settle "every RTL fails the model-written reference": is the RTL wrong, or the reference?
+
+    An independent second reference replays the same inputs. If it disagrees with the first one and a failing RTL
+    matches it exactly (random stress rows included), two of three independent artifacts agree, so the contract is
+    switched to that reference. The reference is asked for once and kept, so later RTLs are re-judged for free.
+    Returns (winning index or None, new contract or None, verdict).
+    """
+    vote = folder / "vote"
+    vote.mkdir(exist_ok=True)
+    saved = vote / "contract.json"
+    if not saved.is_file():
+        write_json(saved, arbiter())
+    alt = json.loads(saved.read_text(encoding="utf-8"))
+    if alt is None:
+        return None, None, "unavailable"
+
+    def expected(c):
+        rows = (c.get("handshake") or {}).get("transactions") or [r for r in c["cases"] if not r.get("stress")]
+        return [r["out"] for r in rows]
+
+    if expected(alt) == expected(contract):
+        return None, None, "agrees_with_first"
+    from design_contract import render_testbench
+    from python_ref_oracle import render_handshake_testbench
+
+    is_hs = alt.get("verification_mode") == "python_handshake"
+    bench = (render_handshake_testbench if is_hs else render_testbench)(alt)
+    (vote / "testbench.v").write_text(bench, encoding="ascii")
+    for index, rtl in enumerate(rtls):
+        status, log = simulate(vote, rtl, vote / "testbench.v", tb_top)
+        lint = VerilogLinter.lint_check(rtl.read_text(encoding="utf-8"), contract=alt)
+        (vote / f"rtl-{index + 1}.log").write_text(log, encoding="utf-8")
+        if status == "passed" and "SPEC2RTL_WARN" not in log and lint["valid"]:
+            alt["oracle_source"] = "python_ref_vote"
+            write_json(folder / "contract.json", alt)
+            shutil.copyfile(folder / "testbench.v", vote / "testbench-rejected.v")
+            shutil.copyfile(vote / "testbench.v", folder / "testbench.v")
+            return index, alt, "second_reference_vote"
+    return None, None, "unresolved"
+
+
+def evaluate(result, generate, prompt, args, folder, tb, top, tb_top, initial_rtl=None, contract=None, arbiter=None):
     base_prompt = prompt
     clean_candidates = []
+    failed_rtls = []
+    variants = []
+    from python_ref_oracle import votes_needed
+    width = getattr(generate, "parallel", 1)
 
     def _run_quartus_and_gates(attempt_dir: Path, rec: dict, rtl_file: Path, is_last: bool) -> tuple[bool, str]:
         build = export_quartus(attempt_dir, top, rtl_file, args.sdc, args.compile)
@@ -570,49 +732,65 @@ def evaluate(result, generate, prompt, args, folder, tb, top, tb_top, initial_rt
         result.pop("timing", None)
         supplied = index == 0 and initial_rtl is not None
         if supplied:
-            reply, usage = initial_rtl, {}
+            finished = [{**verify_reply(initial_rtl, attempt, top, tb, tb_top, contract), "usage": {}}]
+            best = finished[0]
         else:
             (attempt / "request.txt").write_text(prompt, encoding="utf-8")
             temp = 0.0 if index == 0 else min(0.45, 0.25 * index)
             a_scale = 1.0 if index == 0 else (0.5 if index == 1 else 0.0)
-            try:
-                reply, usage = generate(prompt, temperature=temp, adapter_scale=a_scale)
-            except TypeError:
-                try:
-                    reply, usage = generate(prompt, temperature=temp)
-                except TypeError:
-                    reply, usage = generate(prompt)
-        (attempt / "response.txt").write_text(reply, encoding="utf-8")
-        record = {"attempt": index + 1, "source": "supplied" if supplied else "model", "usage": usage}
+            if index and width > 1:
+                variants = race_variants((prompt, temp, a_scale), base_prompt, best["reply"], log, diagnosis, width)
+                best, finished = race_candidates(generate, variants, attempt, top, tb, tb_top, contract)
+            else:
+                reply, usage = call_generator(generate, prompt, temp, a_scale)
+                finished = [{**verify_reply(reply, attempt, top, tb, tb_top, contract), "usage": usage}]
+                best = finished[0]
+        reply, status, log, rtl = best["reply"], best["status"], best["log"], attempt / (top + ".v")
+        record = {"attempt": index + 1, "source": "supplied" if supplied else "model", "usage": best["usage"]}
+        if len(variants) > 1:
+            record["candidates"] = {"started": len(variants), "finished": [c["status"] for c in finished]}
         result["attempts"].append(record)
-        try:
-            code = extract_rtl(reply, top)
-        except ValueError as err:
-            status, log = "invalid_rtl", str(err)
-        else:
-            rtl = attempt / (top + ".v")
-            reply = code
-            rtl.write_text(code, encoding="utf-8")
-            status, log = simulate(attempt, rtl, tb, tb_top)
-            lint_gate = VerilogLinter.lint_check(code, contract=contract) if contract else {"valid": True, "issues": [], "warnings": []}
-            if status == "passed" and not lint_gate["valid"]:
-                status = "failed"
-                log = (log + "\nStatic contract/reset lint gate failed:\n" + "\n".join(lint_gate["issues"])).strip()
-            elif (
-                status == "failed"
-                and contract
-                and lint_gate["valid"]
-                and not any(re.search(r"inferred latch|combinational loop|Unused/dangling", w, re.I) for w in lint_gate.get("warnings", []))
-                and "synchronous reset between edges changed" not in log
+        for cand in finished:
+            if cand["status"] != "failed" or not contract or not cand["lint"]["valid"]:
+                continue
+            if "SPEC2RTL_FAIL" in cand["log"]:
+                failed_rtls.append((attempt, record, cand))
+            if (
+                not any(re.search(r"inferred latch|combinational loop|Unused/dangling", w, re.I) for w in cand["lint"].get("warnings", []))
+                and "synchronous reset between edges changed" not in cand["log"]
             ):
-                m_vec = re.search(r"SPEC2RTL_FAIL\s+case=(\d+)\s+(\w+)\s+(\w+)\s+expected=(\d+)\s+actual=(\d+)\b", log)
+                m_vec = re.search(r"SPEC2RTL_FAIL\s+case=(\d+)\s+(\w+)\s+(\w+)\s+expected=(\d+)\s+actual=(\d+)\b", cand["log"])
                 if m_vec:
                     fail_sig = (m_vec.group(1), m_vec.group(2), m_vec.group(3), m_vec.group(5))
-                    clean_candidates.append((attempt, record, rtl, fail_sig))
+                    clean_candidates.append((attempt, record, cand, fail_sig))
         record["status"] = result["status"] = status
         print(f"Lượt {index + 1}: {status}", flush=True)
-        (attempt / "verification.log").write_text(log, encoding="utf-8")
+
+        # Designs failing model-written vectors are the cue to question the vectors themselves.
+        if (
+            status == "failed"
+            and arbiter is not None
+            and result.get("reference_vote") != "second_reference_vote"
+            and len({c["code"] for _, _, c in failed_rtls}) >= votes_needed(contract)
+        ):
+            won, alt, result["reference_vote"] = vote_second_reference(
+                contract, [c["rtl"] for _, _, c in failed_rtls], folder, top, tb_top, arbiter
+            )
+            print(f"Trọng tài oracle thứ hai: {result['reference_vote']}", flush=True)
+            if won is not None:
+                attempt, record, cand = failed_rtls[won]
+                promote_candidate(cand, attempt)
+                rtl, reply, contract = attempt / (top + ".v"), cand["code"], alt
+                log = (folder / "vote" / f"rtl-{won + 1}.log").read_text(encoding="utf-8")
+                (attempt / "verification.log").write_text(log, encoding="utf-8")
+                status = record["status"] = result["status"] = "passed"
+                result["adjudicated"] = "second_reference_vote"
+                result["oracle_source"] = alt["oracle_source"]
         if status == "passed":
+            m_warn = re.search(r"SPEC2RTL_WARN (.*)", log)
+            result.pop("stress_warning", None)
+            if m_warn:
+                result["stress_warning"] = m_warn.group(1).strip()
             done, q_err = _run_quartus_and_gates(attempt, record, rtl, index >= args.repairs)
             if done:
                 break
@@ -622,25 +800,10 @@ def evaluate(result, generate, prompt, args, folder, tb, top, tb_top, initial_rt
         diagnosis = reflection_diagnostic(reply if status != "invalid_rtl" else "", log, contract)
         if diagnosis:
             (attempt / "diagnosis.txt").write_text(diagnosis, encoding="utf-8")
-        if status == "invalid_rtl" or (index >= 1 and args.repairs >= 2):
-            # On invalid_rtl or final retry, drop broken prior text to break anchoring bias and regenerate cleanly
-            prompt = (
-                _strip_rag_prefix(base_prompt)
-                + "\nPrevious attempt failed with:\n"
-                + log[-1500:]
-                + ("\n" + diagnosis if diagnosis else "")
-                + "\nRewrite the complete Verilog-2001 module cleanly from scratch following the reference pattern and exact cycle trace above."
-            )
-        else:
-            prompt = (
-                _strip_rag_prefix(base_prompt)
-                + "\nRepair this RTL:\n"
-                + reply[:12000]
-                + "\nVerification feedback:\n"
-                + log[-3000:]
-                + ("\n" + diagnosis if diagnosis else "")
-                + "\nReturn the complete corrected Verilog-2001 module."
-            )
+        prompt = repair_prompt(
+            base_prompt, reply, log, diagnosis,
+            rewrite=status == "invalid_rtl" or (index >= 1 and args.repairs >= 2),
+        )
 
     # Adaptive Multi-Sample Consensus Adjudication:
     # When small-LLM contract vectors were NOT oracle-verified (and no external --tb was supplied),
@@ -659,9 +822,12 @@ def evaluate(result, generate, prompt, args, folder, tb, top, tb_top, initial_rt
 
         sig_counts = Counter(item[3] for item in clean_candidates)
         best_sig, best_cnt = sig_counts.most_common(1)[0]
-        if best_cnt >= 2:
+        # A strict majority: racing yields up to 7 samples, where two identical mistakes are common.
+        if best_cnt >= 2 and best_cnt * 2 > len(clean_candidates):
             # Pick latest clean candidate matching the consensus behavior
-            adj_attempt, adj_rec, adj_rtl, _ = [c for c in clean_candidates if c[3] == best_sig][-1]
+            adj_attempt, adj_rec, adj_cand, _ = [c for c in clean_candidates if c[3] == best_sig][-1]
+            promote_candidate(adj_cand, adj_attempt)
+            adj_rtl = adj_attempt / (top + ".v")
             smoke_tb = adj_attempt / "adjudicate_smoke_tb.v"
             smoke_tb.write_text(render_smoke_testbench(contract, check_toggle=True), encoding="ascii")
             sm_status, sm_log = simulate(adj_attempt, adj_rtl, smoke_tb, "tb_" + top)

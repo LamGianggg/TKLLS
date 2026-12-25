@@ -38,6 +38,7 @@ from worker import (
     build_worker,
     get_cloud_api_status,
     get_local_gguf_status,
+    _is_serverless_remote_url,
     probe_remote_vllm,
     run_embedded_workflow,
     set_transient_job_config,
@@ -172,7 +173,11 @@ async def health(remote_url: str = ""):
     tools = setup_eda_path()
     camunda_ready = await _ensure_camunda_ready()
     eff_remote = (remote_url or os.getenv("TKLLS_REMOTE_URL", "") or DEFAULT_REMOTE_URL).strip()
-    remote_status = await asyncio.to_thread(probe_remote_vllm, eff_remote, 0.4)
+    if _is_serverless_remote_url(eff_remote):
+        # The page polls every 10 s; probing would wake the GPU and keep it billed around the clock.
+        remote_status = {"ok": False, "url": eff_remote, "models": [], "serverless": True}
+    else:
+        remote_status = await asyncio.to_thread(probe_remote_vllm, eff_remote, 0.4)
     local_status = await asyncio.to_thread(get_local_gguf_status)
     cloud_status = get_cloud_api_status()
     return {

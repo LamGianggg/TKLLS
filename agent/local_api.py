@@ -36,6 +36,23 @@ ADAPTERS_7B = (
 )
 
 
+def parallel_width(models_url: str, headers: dict | None = None) -> int:
+    """Candidates raced per repair round: 3 on vLLM, which batches requests, else 1.
+
+    serve_lab_api.py and llama-server answer one request at a time, so racing there would only add waiting.
+    TKLLS_PARALLEL (1-6) overrides the detection.
+    """
+    forced = (os.getenv("TKLLS_PARALLEL") or "").strip()
+    if forced.isdigit():
+        return max(1, min(6, int(forced)))
+    try:
+        with build_opener(ProxyHandler({})).open(Request(models_url, headers=headers or {}), timeout=2) as reply:
+            models = json.load(reply).get("data") or []
+    except (OSError, ValueError, AttributeError):
+        return 1
+    return 3 if any(m.get("owned_by") == "vllm" for m in models) else 1
+
+
 def is_large_model(checkpoint) -> bool:
     if not checkpoint:
         return False
@@ -149,6 +166,7 @@ def serve(checkpoint, layers, folder, adapter=None):
                 raise OutputLimitError("Model đã đạt giới hạn token. Hãy chia nhỏ đặc tả.")
             return choice["message"]["content"], data.get("usage", {})
 
+        generate_remote.parallel = parallel_width(remote_url + "/v1/models")
         yield generate_remote
         return
 

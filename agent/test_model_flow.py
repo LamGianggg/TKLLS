@@ -44,7 +44,7 @@ class ModelFlowTests(unittest.TestCase):
                 patch.object(flow, "export_quartus", side_effect=build):
             run = Path(tmp)
             result = {"attempts": []}
-            model = MagicMock(return_value=(src, {}))
+            model = MagicMock(return_value=(src, {}), parallel=1)
             flow.evaluate(result, model, "demo", SimpleNamespace(repairs=1, sdc=True, compile=True),
                           run, run / "tb.v", "demo", "tb_demo")
             self.assertEqual([r["status"] for r in result["attempts"]], ["timing_failed", "passed"])

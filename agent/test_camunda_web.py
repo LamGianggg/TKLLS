@@ -404,7 +404,11 @@ class TestSaasAndCloudProviders(unittest.TestCase):
                 seen_reqs.append((req.full_url, {k.lower(): v for k, v in req.headers.items()}))
                 return _FakeRemoteResp()
 
-        with patch.dict(os.environ, {"TKLLS_REMOTE_API_KEY": "hf_secret_token_999"}, clear=False):
+        remote_env = {
+            "TKLLS_REMOTE_URL": "https://demo.endpoints.huggingface.cloud/v1",
+            "TKLLS_REMOTE_API_KEY": "hf_secret_token_999",
+        }
+        with patch.dict(os.environ, remote_env, clear=False):
             with patch.object(worker, "build_opener", return_value=_FakeRemoteOpener()):
                 gen = worker._make_remote_generator("https://demo.endpoints.huggingface.cloud/v1")
                 txt, _ = gen("make module", "sys", json_output=False)
@@ -417,6 +421,23 @@ class TestSaasAndCloudProviders(unittest.TestCase):
                 )
                 self.assertEqual(seen_reqs[1][1].get("authorization"), "Bearer hf_secret_token_999")
                 self.assertEqual(seen_reqs[1][1].get("user-agent"), "Spec2RTL-Web/1.0")
+
+                seen_reqs.clear()
+                worker.probe_remote_vllm("https://attacker.example")
+                self.assertNotIn("authorization", seen_reqs[0][1])
+
+    def test_health_does_not_wake_serverless_gpu(self):
+        try:
+            from fastapi.testclient import TestClient
+            import app as web_app
+        except ImportError as exc:
+            self.skipTest(f"fastapi/httpx not installed: {exc}")
+        with patch.dict(os.environ, {"TKLLS_REMOTE_URL": "https://demo--x.modal.run"}, clear=False):
+            with patch.object(web_app, "probe_remote_vllm") as probe:
+                with TestClient(web_app.app) as client:
+                    status = client.get("/api/health").json()["remote_vllm"]
+        probe.assert_not_called()
+        self.assertTrue(status["serverless"])
 
     def test_saas_guards_and_secret_scrubbing(self):
         try:
@@ -790,6 +811,94 @@ endmodule
             "vdb_core_single_port_ram_16x8",
         ):
             self.assertIn(req_id, ids)
+
+    def test_resolve_backend_auto_trusts_modal_serverless_url_without_fast_probe(self):
+        import os
+        from unittest.mock import patch
+        import worker
+
+        modal_url = "https://demo--verilogdb-vllm-14b-serve.modal.run"
+        with patch.dict(os.environ, {"TKLLS_REMOTE_URL": modal_url}, clear=False):
+            with patch.object(worker, "probe_remote_vllm", return_value={"ok": False, "models": []}):
+                with patch.object(worker, "parallel_width", return_value=1):
+                    label, _gen = worker.resolve_backend("auto")
+        self.assertTrue(label.startswith("remote_vllm ("), label)
+        self.assertIn(modal_url, label)
+
+    def test_remote_vllm_retries_transient_503_cold_start(self):
+        import io
+        import json
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        import worker
+
+        class FakeResp:
+            def __init__(self, body):
+                self._b = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return self._b
+
+        attempts = {"n": 0}
+        models_seen = []
+
+        class FakeOpener:
+            def open(self, req, timeout=420):
+                attempts["n"] += 1
+                body = json.loads(req.data.decode("utf-8"))
+                models_seen.append(body.get("model"))
+                if attempts["n"] == 1:
+                    raise HTTPError(req.full_url, 503, "UNAVAILABLE", None, io.BytesIO(b"waking up"))
+                payload = {
+                    "choices": [{"message": {"content": "module modal_ok; endmodule"}, "finish_reason": "stop"}],
+                    "usage": {},
+                }
+                return FakeResp(json.dumps(payload).encode("utf-8"))
+
+        with patch.object(worker, "_REMOTE_RETRY_DELAYS", (0.0,)):
+            with patch.object(worker, "probe_remote_vllm", return_value={"ok": False, "models": []}):
+                with patch.object(worker, "parallel_width", return_value=1):
+                    with patch.object(worker, "build_opener", return_value=FakeOpener()):
+                        gen = worker._make_remote_generator("https://demo--verilogdb-vllm-14b-serve.modal.run")
+                        txt, _ = gen("hello")
+        self.assertEqual(txt, "module modal_ok; endmodule")
+        self.assertEqual(attempts["n"], 2)
+        self.assertEqual(models_seen, ["rtl", "rtl"])
+
+    def test_deploy_modal_vllm_adapter_resolver_and_syntax(self):
+        import ast
+        import importlib.util
+        from pathlib import Path
+        import tempfile
+
+        script_path = Path(__file__).resolve().parent.parent / "lab_training" / "deploy_modal_vllm.py"
+        src = script_path.read_text(encoding="utf-8")
+        ast.parse(src, filename=str(script_path), feature_version=(3, 10))
+
+        spec = importlib.util.spec_from_file_location("deploy_modal_vllm", str(script_path))
+        self.assertIsNotNone(spec)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            flat = root / "kb4_orpo"
+            flat.mkdir(parents=True)
+            (flat / "adapter_config.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(mod.resolve_adapter_dir(root, "kb4_orpo"), str(flat))
+
+            nested = root / "kb3_lora_repair" / "adapter"
+            nested.mkdir(parents=True)
+            (nested / "adapter_config.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(mod.resolve_adapter_dir(root, "kb3_lora_repair"), str(nested))
+
+            self.assertIsNone(mod.resolve_adapter_dir(root, "missing_adapter"))
 
 
 if __name__ == "__main__":

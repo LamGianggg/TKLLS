@@ -124,7 +124,7 @@ class PythonRefOracleTests(unittest.TestCase):
         }
         self.assertTrue(reconcile_python_ref_oracle(sr_plan))
         self.assertEqual(sr_plan["cases"][0]["in"]["rst"], 1)
-        self.assertEqual([c["out"]["q_out"] for c in sr_plan["cases"]], [0, 0b1010, 0b0101, 0b1010, 0b1010, 0])
+        self.assertEqual([c["out"]["q_out"] for c in sr_plan["cases"] if not c.get("stress")], [0, 0b1010, 0b0101, 0b1010, 0b1010, 0])
 
         # 2. 2-FF rising-edge pulse detector
         pd_plan = {
@@ -164,7 +164,7 @@ class PythonRefOracleTests(unittest.TestCase):
             ],
         }
         self.assertTrue(reconcile_python_ref_oracle(pd_plan))
-        self.assertEqual([c["out"]["pulse_out"] for c in pd_plan["cases"]], [0, 0, 1, 0, 0, 0, 1])
+        self.assertEqual([c["out"]["pulse_out"] for c in pd_plan["cases"] if not c.get("stress")], [0, 0, 1, 0, 0, 0, 1])
 
         if find_iverilog():
             sr_rtl = (

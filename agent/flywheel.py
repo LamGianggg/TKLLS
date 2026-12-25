@@ -35,6 +35,10 @@ def record_verified_run(run_dir: Path, summary: dict, contract: dict | None = No
     if summary.get("status") != "passed":
         return out_info
 
+    # After a 2/3 vote the earlier attempts were judged by a wrong reference: harvesting them would teach wrong pairs.
+    if (contract or {}).get("oracle_source") == "python_ref_vote":
+        return out_info
+
     top = summary.get("top")
     if not top:
         return out_info

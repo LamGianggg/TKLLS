@@ -32,6 +32,8 @@ from python_ref_oracle import (
     PYTHON_REF_PLAN,
     reconcile_python_ref_oracle,
     render_handshake_testbench,
+    is_model_written,
+    second_reference,
 )
 from spec_analyzer import remove_vietnamese_accents
 
@@ -365,6 +367,7 @@ If the required behavior is ambiguous ask a short question in Vietnamese in {"qu
     best_header: dict | None = None
     while failures < 4:
         attempt += 1
+        report.pop("oracle_reconciled", None)  # a rejected plan's oracle says nothing about the next plan
         plan_temp = 0.0 if failures == 0 else min(0.55, 0.22 * failures)
         try:
             try:
@@ -509,7 +512,8 @@ If the required behavior is ambiguous ask a short question in Vietnamese in {"qu
                             for cs in plan["cases"]
                             if isinstance(cs, dict) and isinstance(cs.get("in"), dict) and in_p in cs["in"]
                         }
-                        if len(vals_seen) <= 1:
+                        # An interface-only plan has no rows yet: that is no evidence that wr_en/rd_en are unused.
+                        if plan["cases"] and len(vals_seen) <= 1:
                             plan["inputs"].pop(in_p, None)
                             for cs in plan["cases"]:
                                 if isinstance(cs, dict) and isinstance(cs.get("in"), dict):
@@ -790,13 +794,17 @@ def main(argv=None):
             (run / "prompt.txt").write_text(query, encoding="utf-8")
             print("Đang sinh RTL, mô phỏng và kiểm tra Quartus...", flush=True)
             seed = args.rtl.read_text(encoding="utf-8-sig") if args.rtl else None
+
+            def generate_rtl(q, temperature=0.0, adapter_scale=1.0):
+                if mode == "qwen-rag":
+                    return generate(q, INSTRUCTION, temperature=temperature, adapter_scale=adapter_scale)
+                return generate(q, INSTRUCTION)
+
+            generate_rtl.parallel = getattr(generate, "parallel", 1)
+            model_written = is_model_written(contract)
             evaluate(
                 report,
-                lambda q, temperature=0.0, adapter_scale=1.0: (
-                    generate(q, INSTRUCTION, temperature=temperature, adapter_scale=adapter_scale)
-                    if mode == "qwen-rag"
-                    else generate(q, INSTRUCTION)
-                ),
+                generate_rtl,
                 query,
                 args,
                 run,
@@ -805,8 +813,11 @@ def main(argv=None):
                 args.tb_top or "tb_" + top,
                 initial_rtl=seed,
                 contract=contract,
+                arbiter=(lambda: second_reference(contract, prompt, generate)) if model_written and not (args.tb or seed) else None,
             )
             if report["status"] == "passed":
+                if report.get("adjudicated") == "second_reference_vote":
+                    contract = json.loads((run / "contract.json").read_text(encoding="utf-8"))
                 project = Path("quartus") / (top + ".qpf")
                 report["project"] = project.as_posix()
                 is_real_run = args.out.resolve() == (ROOT / "model_runs").resolve()
@@ -814,11 +825,24 @@ def main(argv=None):
                     is_real_run
                     and report.get("testbench") in ("contract_vectors", "python_handshake_tb", "supplied")
                     and not report.get("adjudicated")
+                    and not report.get("stress_warning")
                 )
                 report["flywheel"] = record_verified_run(
                     run, report, contract=contract, ingest_kb=can_ingest_kb
                 ) if is_real_run else {"recorded": False, "ingested_to_kb": False, "repair_pairs": 0}
-                if report.get("adjudicated"):
+                if report.get("stress_warning"):
+                    print(
+                        "[CẢNH BÁO] Mạch đạt mọi ca kiểm thử chính nhưng lệch mô hình tham chiếu ở kịch bản ngẫu nhiên: "
+                        f"{report['stress_warning']}. Kiểm tra xem đặc tả có quy định trường hợp này không.",
+                        flush=True,
+                    )
+                if report.get("adjudicated") == "second_reference_vote":
+                    print(
+                        "[CẢNH BÁO] Oracle đầu tiên bị bác bỏ: RTL khớp với oracle độc lập thứ hai (biểu quyết 2/3). "
+                        "Nên xem lại testbench.v trước khi nạp FPGA.",
+                        flush=True,
+                    )
+                elif report.get("adjudicated"):
                     print(
                         "[CẢNH BÁO] Mạch vượt qua bằng chế độ dự phòng (consensus_smoke_verified, chưa có Oracle). "
                         "Nên kiểm tra lại logic xung/chu kỳ trong file .v trước khi nạp FPGA.",
